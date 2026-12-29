@@ -25,8 +25,8 @@ INITIAL_MATCH_SETTINGS = {
     "mmap_dir": None,                     # None = beside the selected cache
 
     # CPU resources and memory-mapped cache
-    "nproc": None,                        # None = auto (CPU affinity / quotas / SLURM)
-    "ranges_per_process": 4,
+    "nproc": 1,                        # None = auto (CPU affinity / quotas / SLURM)
+    "ranges_per_process": 1,
     "extraction_buffer_size": 16 * 1024 * 1024,
     "rebuild_mmap_cache": False,
 
