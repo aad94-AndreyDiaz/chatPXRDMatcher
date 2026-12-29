@@ -16,7 +16,7 @@ interface RuntimeConfig {
   warnings: string[];
 }
 type ReferenceKey = "cache_file" | "composition_file";
-type FileKind = "cache" | "composition" | "experimental";
+type FileKind = "cache" | "composition";
 interface ReferenceFound { path: string | null; message: string }
 type DiscoveryResult = Partial<Record<ReferenceKey, ReferenceFound>>;
 interface DirectoryEntry { name: string; path: string; directory: boolean }
@@ -106,6 +106,19 @@ async function api<T>(path: string, body?: object): Promise<T> {
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "Request failed");
   return result as T;
+}
+
+// A browser cannot expose the selected file's absolute path. Send only the
+// selected experimental file to the authenticated local Python service.
+async function importExperimental(file: File): Promise<{path: string}> {
+  const response = await fetch("/api/" + query("experimental", {filename: file.name}), {
+    method: "POST",
+    headers: {"X-PXRD-Token": sessionToken ?? "", "Content-Type": "application/octet-stream"},
+    body: file
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Could not import experimental pattern");
+  return result as {path: string};
 }
 
 function query(path: string, params: Record<string, string | number>): string {

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import http.client
+import io
 import json
 import os
 from pathlib import Path
@@ -11,10 +12,11 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from pxrd_backend.config.paths import project_root
 from pxrd_backend.config.platform import _quota_limit, available_cpu_count, worker_start_method
-from pxrd_frontend.web.server import LocalHTTPServer
+from pxrd_frontend.web.server import LocalHTTPServer, MAX_EXPERIMENTAL_BYTES, import_experimental
 from test_monorepo import create_fixture
 
 
@@ -45,6 +47,51 @@ class PlatformTests(unittest.TestCase):
 
 
 class WebTests(unittest.TestCase):
+    def test_native_picker_import_preserves_files_and_security(self):
+        payload = b"10 100\n20 50\n"
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"PXRD_PROJECT_ROOT": tmp}):
+            root = Path(tmp).resolve()
+            with LocalHTTPServer(("127.0.0.1", 0)) as server:
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+
+                def upload(name, *, data=payload, headers=None, expected=200):
+                    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+                    h = {"X-PXRD-Token": server.token, "Content-Type": "application/octet-stream"}
+                    h.update(headers or {})
+                    try:
+                        connection.request("POST", "/api/experimental?" + urlencode({"filename": name}), data, h)
+                        response = connection.getresponse()
+                        content = json.loads(response.read())
+                        self.assertEqual(response.status, expected, content)
+                        return content
+                    finally:
+                        connection.close()
+
+                try:
+                    first = Path(upload("measurement 1.XY")["path"])
+                    second = Path(upload("measurement 1.XY", data=b"30 100\n40 50\n")["path"])
+                    self.assertEqual(first.name, "measurement 1.XY")
+                    self.assertEqual(first.parent.parent, root / "data/experimental_uploads")
+                    self.assertNotEqual(first, second)
+                    self.assertEqual(first.read_bytes(), payload)
+                    self.assertEqual(second.read_bytes(), b"30 100\n40 50\n")
+                    upload("../escape.xy", expected=400)
+                    upload("..\\escape.xy", expected=400)
+                    upload("CON.xy", expected=400)
+                    upload("cache.npz", expected=400)
+                    upload("empty.xy", data=b"", expected=400)
+                    upload("test.xy", headers={"Content-Length": str(MAX_EXPERIMENTAL_BYTES + 1)}, expected=400)
+                    upload("test.xy", headers={"Content-Type": "text/plain"}, expected=400)
+                    upload("test.xy", headers={"X-PXRD-Token": ""}, expected=403)
+                    upload("test.xy", headers={"Origin": "https://malicious.example"}, expected=403)
+                    with self.assertRaisesRegex(ValueError, "Incomplete"):
+                        import_experimental("truncated.xy", io.BytesIO(payload), len(payload) + 1)
+                    self.assertEqual(len(list((root / "data/experimental_uploads").iterdir())), 2)
+                finally:
+                    server.shutdown()
+                    thread.join()
+
     def test_local_match_discovery_plot_exports_and_security(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"PXRD_PROJECT_ROOT": tmp}):
             root = Path(tmp).resolve()
@@ -57,11 +104,16 @@ class WebTests(unittest.TestCase):
                     connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
                     h = {"X-PXRD-Token": server.token} if authenticated else {}
                     h.update(headers or {})
-                    if body is not None:
+                    if isinstance(body, bytes):
+                        h["Content-Type"] = "application/octet-stream"
+                        data = body
+                    elif body is not None:
                         h["Content-Type"] = "application/json"
+                        data = json.dumps(body)
+                    else:
+                        data = None
                     try:
-                        connection.request("GET" if body is None else "POST", path,
-                                           None if body is None else json.dumps(body), h)
+                        connection.request("GET" if body is None else "POST", path, data, h)
                         response = connection.getresponse()
                         content = response.read()
                         self.assertEqual(response.status, expected, content)
@@ -82,11 +134,13 @@ class WebTests(unittest.TestCase):
                                     "composition_file": "missing/cif_composition_list.csv"})
                     self.assertEqual(Path(found["cache_file"]["path"]), root / "data/smallCukaCache.npz")
                     self.assertEqual(Path(found["composition_file"]["path"]), root / "data/cif_composition_list.csv")
+                    imported = request("/api/experimental?filename=experiment.xy",
+                                       (root / "data/experiment.xy").read_bytes())
                     request("/api/start", {"match": {"nproc": 1, "ranges_per_process": 2, "top_n": 3,
                             "excluded_elements": "C", "target_composition_known": True,
                             "target_composition": "C", "compositional_guess_enabled": True,
                             "compositional_guess_composition": "Cu2O2"},
-                            "desktop": {"experimental_file": "data/experiment.xy",
+                            "desktop": {"experimental_file": imported["path"],
                             "output_figure": "results/comparison.png", "output_matchlist": "results/matches.csv"}})
                     deadline = time.monotonic() + 90
                     while time.monotonic() < deadline:
@@ -109,6 +163,9 @@ class WebTests(unittest.TestCase):
                     saved = request("/api/save", {"run": 0, "kind": "figure", "index": 0,
                                     "path": "results/other.png", "x_mode": "d", "y_mode": "intensity"})
                     self.assertTrue(Path(saved["path"]).is_file())
+                    saved_default = request("/api/save", {"run": 0, "kind": "csv", "path": ""})
+                    self.assertEqual(Path(saved_default["path"]), Path(imported["path"]).with_name("experiment_matches.csv"))
+                    self.assertTrue(Path(saved_default["path"]).is_file())
                 finally:
                     server.shutdown()
                     thread.join()

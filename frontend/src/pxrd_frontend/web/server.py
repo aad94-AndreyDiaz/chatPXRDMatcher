@@ -5,8 +5,10 @@ import argparse
 import json
 import multiprocessing
 import secrets
+import shutil
+import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
@@ -20,11 +22,43 @@ MIME = {"/": ("index.html", "text/html; charset=utf-8"),
         "/styles.css": ("styles.css", "text/css; charset=utf-8")}
 
 
+EXPERIMENTAL_EXTENSIONS = {".xy", ".dat", ".csv", ".txt"}
+MAX_EXPERIMENTAL_BYTES = 64 * 1024 * 1024
+
+
+def import_experimental(filename, source, size):
+    """Store a browser-selected pattern without overwriting originals or prior imports."""
+    if (not filename or filename in {".", ".."} or
+            any(ord(c) < 32 or c in '<>:"/\\|?*' for c in filename) or
+            PureWindowsPath(filename).is_reserved() or
+            Path(filename).suffix.lower() not in EXPERIMENTAL_EXTENSIONS):
+        raise ValueError("Select an experimental .xy, .dat, .csv or .txt file")
+    if not 0 < size <= MAX_EXPERIMENTAL_BYTES:
+        raise ValueError("Experimental pattern must be between 1 byte and 64 MiB")
+    root = project_root() / "data" / "experimental_uploads"
+    root.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="pattern-", dir=root))
+    path = directory / filename
+    try:
+        with path.open("xb") as out:
+            remaining = size
+            while remaining:
+                chunk = source.read(min(remaining, 1024 * 1024))
+                if not chunk:
+                    raise ValueError("Incomplete experimental file transfer")
+                out.write(chunk)
+                remaining -= len(chunk)
+    except Exception:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    return {"path": str(path)}
+
+
 def list_files(path, kind):
     base = resolve_project_path(path) if path else project_root()
     if not base.is_dir():
         raise ValueError("Directory does not exist")
-    extensions = {"cache": {".npz"}, "composition": {".csv"}, "experimental": {".xy", ".dat", ".csv", ".txt"}}
+    extensions = {"cache": {".npz"}, "composition": {".csv"}, "experimental": EXPERIMENTAL_EXTENSIONS}
     allowed = extensions.get(kind)
     entries = []
     for p in sorted(base.iterdir(), key=lambda x: x.name.casefold()):
@@ -101,6 +135,11 @@ class Handler(BaseHTTPRequestHandler):
 
             if post:
                 size = int(self.headers.get("Content-Length", "0"))
+                if path == "/api/experimental":
+                    if self.headers.get_content_type() != "application/octet-stream":
+                        raise ValueError("Expected experimental file bytes")
+                    self.send_json(import_experimental(get("filename"), self.rfile, size))
+                    return
                 if not 0 < size <= 131072 or self.headers.get_content_type() != "application/json":
                     raise ValueError("Expected a small JSON request")
                 body = json.loads(self.rfile.read(size))

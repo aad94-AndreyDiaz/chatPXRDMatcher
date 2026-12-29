@@ -50,9 +50,10 @@ let activeRuns: MatchingRun[] = [];
 let runState: RunState = "idle";
 let displayed: DiffractionTrace | null = null;
 let fileTarget = "";
-let fileKind: FileKind = "experimental";
+let fileKind: FileKind = "cache";
 let directoryData: DirectoryData | undefined;
 let startInFlight = false;
+let experimentalUploadInFlight = false;
 let pollInFlight: Promise<void> | undefined;
 let rowsRequest = 0;
 let plotRequest = 0;
@@ -316,9 +317,34 @@ input("directory").addEventListener("keydown", event => {
 for (const key of ["parent", "home", "root"] as const) {
   btn(key).onclick = () => navigateDirectory(directoryData?.[key] ?? "");
 }
-for (const button of document.querySelectorAll<HTMLButtonElement>("[data-browse]")) {
-  button.onclick = () => void browse(button.dataset.browse ?? "", button.dataset.kind as FileKind).catch(showError);
-}
+// Keep the reference path browser for large backend files. Experimental
+// patterns use the browser's native OS picker instead.
+btn("browse-experimental").onclick = () => input("experimental-picker").click();
+input("experimental-picker").onchange = async () => {
+  const picker = input("experimental-picker");
+  const file = picker.files?.[0];
+  picker.value = ""; // Allow selecting the same file again after edits.
+  if (!file || experimentalUploadInFlight) return;
+  experimentalUploadInFlight = true;
+  btn("browse-experimental").disabled = true;
+  btn("reset").disabled = true;
+  btn("run").disabled = true;
+  input("experimental_file").disabled = true;
+  message("Importing " + file.name + "…", "success");
+  try {
+    const imported = await importExperimental(file);
+    input("experimental_file").value = imported.path;
+    message("");
+  } catch (error) {
+    showError(error);
+  } finally {
+    experimentalUploadInFlight = false;
+    btn("browse-experimental").disabled = false;
+    btn("reset").disabled = false;
+    input("experimental_file").disabled = false;
+    btn("run").disabled = startInFlight || isMatching();
+  }
+};
 
 btn("reset").onclick = () => {
   makeFields();
@@ -326,7 +352,7 @@ btn("reset").onclick = () => {
   if (selected !== null) void selectRow(selected, selectedName).catch(showError);
 };
 btn("run").onclick = async () => {
-  if (startInFlight || isMatching()) return;
+  if (startInFlight || experimentalUploadInFlight || isMatching()) return;
   message("");
   startInFlight = true;
   btn("run").disabled = true;
@@ -342,7 +368,7 @@ btn("run").onclick = async () => {
     showError(error);
   } finally {
     startInFlight = false;
-    btn("run").disabled = isMatching();
+    btn("run").disabled = experimentalUploadInFlight || isMatching();
   }
 };
 
@@ -386,7 +412,7 @@ function poll(): Promise<void> {
 }
 async function updateStatus(): Promise<void> {
   const status = await api<MatchingStatus>("status");
-  btn("run").disabled = startInFlight || status.state === "running";
+  btn("run").disabled = startInFlight || experimentalUploadInFlight || status.state === "running";
   byId("status").textContent = status.state === "running"
     ? `Run ${status.progress[0]}/${status.progress[1]} · ${status.progress[2]}/${status.progress[3]}`
     : status.state === "done" ? "Complete" : status.state === "error" ? "Failed" : "Ready";
@@ -569,6 +595,7 @@ async function initialize(): Promise<void> {
     initial = await api<RuntimeConfig>("config");
     makeFields();
     btn("reset").disabled = false;
+    btn("browse-experimental").disabled = false;
     if (initial.warnings.length) message(initial.warnings.join("\n"));
     await poll();
     discoverDefaults();

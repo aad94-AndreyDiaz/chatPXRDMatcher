@@ -154,7 +154,15 @@ tables and diffraction plots directly in your browser. A private local Python se
 multiprocessing engine. File paths, search, memory-mapped reference data,
 composition filters, perturbation runs, reported matches, plot axes and
 CSV/PNG exports use that local service. The browser does not upload the
-reference cache or run the numerical kernels itself. The service binds to
+reference cache or run the numerical kernels itself. The experimental pattern’s
+**Browse** button opens the operating system's native file picker (.xy, .dat,
+.csv, .txt). Because browsers do not disclose full local paths, the selected
+file (up to 64 MiB) is copied only to the local Python service, into a unique
+directory under `data/experimental_uploads/` in the runtime root, and its
+path fills the pattern field. The original file is not modified. Blank export
+paths save results beside that imported copy; set explicit output paths to
+save elsewhere. You may also enter an existing backend file path directly
+to avoid copying it (including on HPC). The service binds to
 loopback with same-origin and per-process token checks; this is a single-user
 local application, not a public or multi-user web server. Stop it with Ctrl+C.
 

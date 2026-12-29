@@ -14,6 +14,19 @@ async function api(path, body) {
         throw new Error(result.error || "Request failed");
     return result;
 }
+// A browser cannot expose the selected file's absolute path. Send only the
+// selected experimental file to the authenticated local Python service.
+async function importExperimental(file) {
+    const response = await fetch("/api/" + query("experimental", { filename: file.name }), {
+        method: "POST",
+        headers: { "X-PXRD-Token": sessionToken ?? "", "Content-Type": "application/octet-stream" },
+        body: file
+    });
+    const result = await response.json();
+    if (!response.ok)
+        throw new Error(result.error || "Could not import experimental pattern");
+    return result;
+}
 function query(path, params) {
     return path + "?" + new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]));
 }
@@ -248,9 +261,10 @@ let activeRuns = [];
 let runState = "idle";
 let displayed = null;
 let fileTarget = "";
-let fileKind = "experimental";
+let fileKind = "cache";
 let directoryData;
 let startInFlight = false;
+let experimentalUploadInFlight = false;
 let pollInFlight;
 let rowsRequest = 0;
 let plotRequest = 0;
@@ -537,9 +551,37 @@ input("directory").addEventListener("keydown", event => {
 for (const key of ["parent", "home", "root"]) {
     btn(key).onclick = () => navigateDirectory(directoryData?.[key] ?? "");
 }
-for (const button of document.querySelectorAll("[data-browse]")) {
-    button.onclick = () => void browse(button.dataset.browse ?? "", button.dataset.kind).catch(showError);
-}
+// Keep the reference path browser for large backend files. Experimental
+// patterns use the browser's native OS picker instead.
+btn("browse-experimental").onclick = () => input("experimental-picker").click();
+input("experimental-picker").onchange = async () => {
+    const picker = input("experimental-picker");
+    const file = picker.files?.[0];
+    picker.value = ""; // Allow selecting the same file again after edits.
+    if (!file || experimentalUploadInFlight)
+        return;
+    experimentalUploadInFlight = true;
+    btn("browse-experimental").disabled = true;
+    btn("reset").disabled = true;
+    btn("run").disabled = true;
+    input("experimental_file").disabled = true;
+    message("Importing " + file.name + "…", "success");
+    try {
+        const imported = await importExperimental(file);
+        input("experimental_file").value = imported.path;
+        message("");
+    }
+    catch (error) {
+        showError(error);
+    }
+    finally {
+        experimentalUploadInFlight = false;
+        btn("browse-experimental").disabled = false;
+        btn("reset").disabled = false;
+        input("experimental_file").disabled = false;
+        btn("run").disabled = startInFlight || isMatching();
+    }
+};
 btn("reset").onclick = () => {
     makeFields();
     discoverDefaults();
@@ -547,7 +589,7 @@ btn("reset").onclick = () => {
         void selectRow(selected, selectedName).catch(showError);
 };
 btn("run").onclick = async () => {
-    if (startInFlight || isMatching())
+    if (startInFlight || experimentalUploadInFlight || isMatching())
         return;
     message("");
     startInFlight = true;
@@ -567,7 +609,7 @@ btn("run").onclick = async () => {
     }
     finally {
         startInFlight = false;
-        btn("run").disabled = isMatching();
+        btn("run").disabled = experimentalUploadInFlight || isMatching();
     }
 };
 function draw(trace) {
@@ -614,7 +656,7 @@ function poll() {
 }
 async function updateStatus() {
     const status = await api("status");
-    btn("run").disabled = startInFlight || status.state === "running";
+    btn("run").disabled = startInFlight || experimentalUploadInFlight || status.state === "running";
     byId("status").textContent = status.state === "running"
         ? `Run ${status.progress[0]}/${status.progress[1]} · ${status.progress[2]}/${status.progress[3]}`
         : status.state === "done" ? "Complete" : status.state === "error" ? "Failed" : "Ready";
@@ -810,6 +852,7 @@ async function initialize() {
         initial = await api("config");
         makeFields();
         btn("reset").disabled = false;
+        btn("browse-experimental").disabled = false;
         if (initial.warnings.length)
             message(initial.warnings.join("\n"));
         await poll();

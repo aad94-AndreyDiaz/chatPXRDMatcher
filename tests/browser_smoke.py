@@ -86,10 +86,17 @@ def main():
                     page.locator("#cache_file").fill("missing/smallCukaCache.npz")
                     page.locator("#cache_file-find").click()
                     expect(page.locator("#cache_file")).to_have_value(str(root / "data/smallCukaCache.npz"))
-                    page.get_by_role("button", name="Browse", exact=True).click()
-                    page.get_by_role("button", name="Open directory data", exact=True).click()
-                    page.get_by_role("button", name="Select file experiment.xy", exact=True).click()
-                    expect(page.locator("#experimental_file")).to_have_value(str(root / "data/experiment.xy"))
+                    # Browser-native chooser, not the reference directory dialog.
+                    with page.expect_file_chooser() as chooser:
+                        page.locator("#browse-experimental").click()
+                    chooser.value.set_files(str(root / "data/experiment.xy"))
+                    expect(page.locator("#experimental_file")).not_to_have_value("")
+                    expect(page.locator("#browse-experimental")).to_be_enabled()
+                    expect(page.locator("#file-dialog")).not_to_be_visible()
+                    imported = Path(page.locator("#experimental_file").input_value())
+                    assert imported.parent.parent == root / "data/experimental_uploads"
+                    assert imported.name == "experiment.xy"
+                    assert imported.read_bytes() == (root / "data/experiment.xy").read_bytes()
 
                     # Exercise the original backend via the newly compiled browser controls.
                     for key, value in {"nproc": "1", "ranges_per_process": "2", "top_n": "3",
