@@ -6,45 +6,105 @@ and browser interfaces use the same Numba-accelerated multiprocessing backend.
 All matching runs on the computer hosting the application; no cloud server,
 remote compute, or internet connection is needed after installation.
 
-## Repository layout
+## Repository outline
 
 ```text
 chatPXRDMatcher/
-├── frontend/
-│   ├── pyproject.toml
-│   ├── requirements.txt
-│   ├── package.json     # developer-only TypeScript toolchain
-│   ├── web_src/         # TypeScript API, settings, plotting and UI controller
+├── frontend/                              # User interfaces and runtime controls
+│   ├── package.json                       # TypeScript development scripts
+│   ├── package-lock.json                  # Locked npm development dependency
+│   ├── tsconfig.json                      # Strict TypeScript compiler configuration
+│   ├── pyproject.toml                     # Frontend Python package
+│   ├── requirements.txt                   # Frontend Python dependencies
+│   ├── web_src/                           # Modern TypeScript browser frontend
+│   │   ├── api.ts                         # Typed local backend requests/responses
+│   │   ├── app.ts                         # UI controller, navigation and interactions
+│   │   ├── settings.ts                    # Matching settings and field definitions
+│   │   └── plot.ts                        # Client-side diffraction plots
 │   └── src/pxrd_frontend/
-│       ├── app/         # launcher, application window, worker coordination
-│       ├── config/      # initial desktop runtime settings
-│       ├── components/  # reusable hover tooltip
-│       ├── views/       # settings, results/plots, help
-│       ├── services/    # figure export and reference-file search
-│       └── web/         # private local HTTP API and compiled browser assets
-├── backend/
-│   ├── pyproject.toml
-│   ├── requirements.txt
+│       ├── web/                           # Local browser service
+│       │   ├── server.py                  # Loopback HTTP API and asset serving
+│       │   ├── session.py                 # Run orchestration, progress and exports
+│       │   └── assets/
+│       │       ├── index.html             # Browser interface structure
+│       │       ├── styles.css             # Responsive visual design
+│       │       └── app.js                 # Generated TypeScript output (tracked)
+│       ├── config/
+│       │   └── runtime_defaults.py        # Shared initial runtime settings
+│       ├── app/                           # Native Tkinter fallback
+│       │   ├── launcher.py                # Desktop entry point
+│       │   └── window.py                  # Desktop application and coordination
+│       ├── components/
+│       │   └── tooltip.py                # Reusable desktop hover tooltip
+│       ├── services/
+│       │   ├── export.py                 # Desktop figure export
+│       │   └── reference_search.py       # Desktop reference search
+│       ├── views/
+│       │   ├── settings.py               # Desktop settings view
+│       │   ├── results.py                # Desktop results and plots
+│       │   └── help.py                   # Desktop help
+│       └── __main__.py                   # Python module entry point
+├── backend/                               # Shared scientific computation
+│   ├── pyproject.toml                     # Backend Python package
+│   ├── requirements.txt                  # NumPy, Numba and llvmlite dependencies
 │   └── src/pxrd_backend/
-│       ├── config/      # settings, validation, portable paths
-│       ├── chemistry/   # element parsing, formulas, composition lookup
-│       ├── data/        # experimental patterns, cache, reference discovery
-│       ├── matching/    # orchestration, scoring kernels, worker pool
-│       └── reporting/   # headless ranked CSV reports
-├── data/                # local reference files; ignored by Git
-├── docs/                # architecture and migration notes
-├── scripts/             # cluster/Linux launcher
-├── deployment/          # Docker and Apptainer definitions
-├── tests/               # portable paths and synthetic matching regression
-├── runtime_defaults.example.json # optional deployment configuration
-├── run_pxrd.py          # native Tk entry point
-├── run_web.py           # local browser entry point
-├── build.py             # native packaging on each OS
-└── build_exe.py         # legacy Windows distribution builder
+│       ├── config/
+│       │   ├── paths.py                   # Portable runtime and reference paths
+│       │   ├── platform.py                # CPU allocation and worker policy
+│       │   └── settings.py                # Matching configuration and validation
+│       ├── chemistry/
+│       │   ├── composition.py             # Composition and structure lookup
+│       │   └── elements.py                # Element/formula parsing and exclusion
+│       ├── data/
+│       │   ├── cache.py                   # PXRD cache extraction and memory mapping
+│       │   ├── discovery.py               # Reference-file path discovery
+│       │   └── experimental.py            # Experimental pattern parsing/conversion
+│       ├── matching/
+│       │   ├── pipeline.py                # Multiprocess matching orchestration
+│       │   └── scoring.py                 # Numba scoring kernels and workers
+│       └── reporting/
+│           └── matchlist.py               # Ranked CSV report writer
+├── deployment/
+│   ├── docker/
+│   │   └── Dockerfile                     # Local browser container
+│   └── apptainer/
+│       └── pxrd.def                       # Linux/HPC container definition
+├── data/
+│   ├── README.md                          # Reference-data instructions
+│   └── [local reference data]             # User-supplied NPZ/CSV files; ignored
+├── docs/
+│   └── architecture.md                    # Architecture and migration notes
+├── scripts/
+│   └── run_pxrd_gui.sh                    # Linux/SLURM desktop launcher
+├── tests/
+│   ├── test_monorepo.py                   # Scientific matching and package regression
+│   ├── test_platform_web.py               # CPU/platform and local HTTP integration
+│   ├── test_reference_discovery.py        # Reference lookup regression
+│   ├── test_runtime_defaults.py           # Runtime preset and search flow tests
+│   └── browser_smoke.py                   # Chromium UI and end-to-end workflow
+├── .github/
+│   └── workflows/
+│       └── platforms.yml                  # Cross-platform CI and packaging
+├── .dockerignore                         # Docker build-context exclusions
+├── .gitignore                            # Local data and generated file exclusions
+├── .pxrd-root                            # Portable checkout-root marker
+├── runtime_defaults.example.json         # Optional local settings template
+├── run_web.py                            # Modern browser launch (localhost:8765)
+├── run_pxrd.py                           # Native Tkinter fallback launch
+├── build.py                              # Cross-platform native packaging
+├── build_exe.py                          # Legacy Windows distribution builder
+└── README.md                             # Project and deployment guide
 ```
 
-Frontend imports backend. Backend never imports the frontend, Tkinter,
-or Matplotlib, and can be installed and tested independently.
+Python package initializer files (`__init__.py`) are omitted for readability.
+Local reference datasets, `runtime_defaults.json`, npm dependencies, Python
+environments, extracted memory maps, and build output are not tracked.
+
+**Dependency direction:** the TypeScript browser frontend communicates with
+the local Python HTTP service, which imports the shared Python backend.
+The Tkinter fallback also imports the backend directly. The backend never
+imports the frontend. TypeScript is compiled during development; Node.js is
+not needed by the deployed application.
 
 ## Run the application
 
