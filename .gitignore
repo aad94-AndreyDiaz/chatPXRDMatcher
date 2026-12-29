@@ -20,3 +20,6 @@ data/*
 *_comparison*.png
 *_matches*.csv
 .env
+
+# Optional machine-specific desktop defaults (may contain personal paths)
+runtime_defaults.json

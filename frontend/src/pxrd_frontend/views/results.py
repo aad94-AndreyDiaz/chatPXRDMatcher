@@ -162,7 +162,7 @@ class ResultsMixin:
             text="Composition:",
         ).pack(side=tk.LEFT, padx=(2, 4))
 
-        self.target_search_var = tk.StringVar()
+        self.target_search_var = tk.StringVar(value=self.runtime_defaults.desktop["target_search"])
         entry = ttk.Entry(
             frame,
             textvariable=self.target_search_var,

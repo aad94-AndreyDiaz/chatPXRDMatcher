@@ -77,3 +77,19 @@ The launcher calls `freeze_support()` before importing the GUI.
 4. For cluster launch scripts outside this repository, update the command
    to point to scripts/run_pxrd_gui.sh or run_pxrd.py. The old launchers
    were redundant and one invoked a non-entry-point module.
+
+## Runtime presets and automatic reference discovery
+
+- `frontend/config/runtime_defaults.py` is the single desktop startup preset.
+  It creates the initial MatchConfig and display settings. The optional
+  root-level `runtime_defaults.json` is a data-only override (no dynamic
+  Python execution or rebuilding).
+- `backend/data/discovery.py` resolves the explicitly configured path, searches
+  the local data folder, and finally finds the newest eligible matching
+  filename under Downloads (30-day modification-time cutoff by default).
+- `frontend/services/reference_search.py` handles the startup lookup and
+  per-file arrow buttons. It passes immutable request snapshots to a daemon
+  thread and receives results via the application's existing message queue.
+  A manually edited field is not overwritten by a stale background result.
+- The backend does not access Downloads automatically when running headless;
+  only the desktop interface requests discovery.

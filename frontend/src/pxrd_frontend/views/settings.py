@@ -17,6 +17,7 @@ import numpy as np
 
 from pxrd_backend.chemistry.composition import reduced_hill_key
 from pxrd_backend.config.settings import MatchConfig, perturbation_shifts, validate_config
+from pxrd_frontend.components.tooltip import Tooltip
 from pxrd_backend.chemistry.elements import (
     format_excluded_elements,
     normalize_formula_to_hill,
@@ -88,6 +89,8 @@ class SettingsMixin:
         canvas.bind("<Leave>", _unbind_mousewheel)
 
         self.vars: dict[str, tk.Variable] = {}
+        self._prepare_reference_search()
+        self._reference_tooltips = []
 
         def row(
             label,
@@ -97,6 +100,7 @@ class SettingsMixin:
             c=0,
             browse=False,
             save=False,
+            discover=False,
         ):
             ttk.Label(
                 f,
@@ -109,7 +113,7 @@ class SettingsMixin:
                 padx=(0, 6),
             )
 
-            var = tk.StringVar(value=str(default))
+            var = tk.StringVar(value=str(default) if default is not None else "")
             self.vars[key] = var
 
             entry = ttk.Entry(f, textvariable=var, width=48)
@@ -125,12 +129,25 @@ class SettingsMixin:
                 cmd = (
                     self._make_browse_save(var) if save else self._make_browse_open(var)
                 )
-                ttk.Button(
-                    f,
-                    text="...",
-                    width=3,
-                    command=cmd,
-                ).grid(row=r, column=c * 3 + 2, pady=3)
+                controls = ttk.Frame(f)
+                controls.grid(row=r, column=c * 3 + 2, sticky="w", pady=3)
+                ttk.Button(controls, text="...", width=3, command=cmd).pack(side=tk.LEFT)
+
+                if discover:
+                    arrow = ttk.Button(
+                        controls, text="▶", width=3,
+                        command=lambda field=key: self._start_reference_search((field,)),
+                    )
+                    arrow.pack(side=tk.LEFT, padx=(4, 0))
+                    self._reference_buttons[key] = arrow
+                    self._reference_tooltips.append(Tooltip(arrow, "Find Path in Your Computer"))
+
+                    status = tk.StringVar(value="")
+                    self._reference_statuses[key] = status
+                    ttk.Label(f, textvariable=status, wraplength=420).grid(
+                        row=r, column=3, columnspan=3, sticky="w", padx=(6, 0)
+                    )
+                    var.trace_add("write", lambda *_args, field=key: self._reference_field_edited(field))
 
             return var
 
@@ -140,6 +157,7 @@ class SettingsMixin:
             self.cfg.cache_file,
             0,
             browse=True,
+            discover=True,
         )
         row(
             "Composition CSV:",
@@ -147,11 +165,12 @@ class SettingsMixin:
             self.cfg.composition_file,
             1,
             browse=True,
+            discover=True,
         )
         row(
             "Mmap dir (blank = auto):",
             "mmap_dir",
-            "",
+            self.cfg.mmap_dir,
             2,
         )
 
@@ -608,7 +627,7 @@ class SettingsMixin:
             pady=(10, 3),
         )
 
-        self.output_fig_var = tk.StringVar(value="")
+        self.output_fig_var = tk.StringVar(value=self.runtime_defaults.desktop["output_figure"])
         ttk.Entry(
             f,
             textvariable=self.output_fig_var,
@@ -643,7 +662,7 @@ class SettingsMixin:
             pady=(10, 3),
         )
 
-        self.output_matchlist_var = tk.StringVar(value="")
+        self.output_matchlist_var = tk.StringVar(value=self.runtime_defaults.desktop["output_matchlist"])
         ttk.Entry(
             f,
             textvariable=self.output_matchlist_var,
@@ -749,6 +768,7 @@ class SettingsMixin:
             ),
             nproc=int(v["nproc"].get()),
             ranges_per_process=int(v["ranges_per_process"].get()),
+            extraction_buffer_size=self.cfg.extraction_buffer_size,
             rebuild_mmap_cache=bool(self.rebuild_cache_var.get()),
             perturbation_enabled=bool(self.perturb_enabled_var.get()),
             perturbation_range=float(self.perturb_range_var.get()),
@@ -756,6 +776,12 @@ class SettingsMixin:
         )
 
         validate_config(cfg)
+        if not cfg.cache_file.is_file():
+            raise ValueError("Could not find data folder: PXRD cache is missing. "
+                             "Use ▶ to find it, browse, or enter a valid file path.")
+        if cfg.composition_file is not None and not cfg.composition_file.is_file():
+            raise ValueError("Could not find data folder: composition CSV is missing. "
+                             "Use ▶ to find it or clear the optional composition field.")
         return cfg
 
     def _generate_perturbation_shifts(self, cfg: MatchConfig) -> np.ndarray:

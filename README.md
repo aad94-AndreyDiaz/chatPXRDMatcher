@@ -14,21 +14,24 @@ chatPXRDMatcher/
 │   ├── requirements.txt
 │   └── src/pxrd_frontend/
 │       ├── app/         # launcher, application window, worker coordination
+│       ├── config/      # initial desktop runtime settings
+│       ├── components/  # reusable hover tooltip
 │       ├── views/       # settings, results/plots, help
-│       └── services/    # figure export and UI save actions
+│       └── services/    # figure export and reference-file search
 ├── backend/
 │   ├── pyproject.toml
 │   ├── requirements.txt
 │   └── src/pxrd_backend/
 │       ├── config/      # settings, validation, portable paths
 │       ├── chemistry/   # element parsing, formulas, composition lookup
-│       ├── data/        # experimental patterns and memory-mapped cache
+│       ├── data/        # experimental patterns, cache, reference discovery
 │       ├── matching/    # orchestration, scoring kernels, worker pool
 │       └── reporting/   # headless ranked CSV reports
 ├── data/                # local reference files; ignored by Git
 ├── docs/                # architecture and migration notes
 ├── scripts/             # cluster/Linux launcher
 ├── tests/               # portable paths and synthetic matching regression
+├── runtime_defaults.example.json # optional deployment configuration
 ├── run_pxrd.py          # source entry point
 └── build_exe.py         # Windows distribution builder
 ```
@@ -65,11 +68,51 @@ bash /path/to/chatPXRDMatcher/scripts/run_pxrd_gui.sh
 The shell script discovers the repository relative to itself; it does not
 assume an HPC account, mount point, or current working directory.
 
+## Set initial runtime variables
+
+The desktop defaults live in
+[`frontend/src/pxrd_frontend/config/runtime_defaults.py`](frontend/src/pxrd_frontend/config/runtime_defaults.py).
+Edit its `INITIAL_MATCH_SETTINGS` and `INITIAL_DESKTOP_SETTINGS` to
+change the values shown when the app opens (worker count, scoring settings,
+reference filenames, perturbation, exclusion filters, plot axes, and output
+paths). `nproc = None` uses the backend's automatic CPU/SLURM default.
+For example, set `"nproc": 8` to start with eight worker processes.
+The headless backend's own default MatchConfig remains independent.
+
+For a deployed application, copy `runtime_defaults.example.json` to
+`runtime_defaults.json` in the runtime root (next to the executable for
+Windows builds). Edit whichever keys you want; omitted keys use the
+Python source defaults. Use JSON `null` for automatic worker count or
+optional paths. Local overrides are not tracked by Git or bundled into
+executables. If the JSON is malformed, the application logs a warning
+and uses its built-in defaults. Settings are still editable during use.
+
 ## Reference data and portable paths
 
-Put `smallCukaCache.npz` and `cif_composition_list.csv` in `data/`, or
-select their existing locations in Settings. Large files do not need to be
-copied into the repository; symlinks or absolute paths work as well.
+At startup, the app resolves the PXRD cache and composition CSV
+independently. Both file settings have a **▶** button with the hover
+tooltip **Find Path in Your Computer**. Click it to retry the lookup
+for just that field.
+
+Lookup order:
+
+1. The configured path, absolute or relative to the runtime root.
+2. The runtime root's `data/` folder (including extracted subfolders).
+3. The user's Downloads folder (including extracted subfolders).
+   Only matching files modified within the last 30 days qualify, and
+   the newest matching file wins. Common duplicate-download names such
+   as `smallCukaCache (1).npz` are supported.
+
+The default filenames are `smallCukaCache.npz` and
+`cif_composition_list.csv`; they are configurable in the startup settings.
+The search uses the configured filename rather than selecting an unrelated
+NPZ or CSV, does not inspect ZIP archives, and does not scan the rest
+of the computer. It respects a redirected Windows Downloads location and
+standard Linux XDG Downloads configuration. Explicit paths and files in
+`data/` are not restricted by age. When no match is found, the field
+displays **Could not find data folder**; enter a valid path, browse with
+the ellipsis button, or place the file in `data/` and retry. The composition
+CSV may be left blank if chemistry lookup is not required.
 
 Relative paths entered into configuration or file fields are resolved
 against the repository root, regardless of the launch working directory.
@@ -101,12 +144,16 @@ YAML export. No source copying or Windows-specific text patching is required.
 
 ## Development and testing
 
-Install only the backend for headless use:
+Install both packages to run the full regression suite:
 
 ```bash
-python -m pip install -e ./backend
+python -m pip install -e ./backend -e ./frontend
 python -m unittest discover -s tests -v
 ```
 
-The regression suite uses small synthetic cache data, not research datasets.
+For headless backend-only development, install only `./backend` and run
+`python -m unittest discover -s tests -p "test_monorepo.py" -v` and
+`python -m unittest discover -s tests -p "test_reference_discovery.py" -v`.
+The regression suite uses small synthetic cache data and isolated temporary
+Downloads directories, not research datasets or the computer's actual Downloads.
 See [architecture and migration notes](docs/architecture.md).

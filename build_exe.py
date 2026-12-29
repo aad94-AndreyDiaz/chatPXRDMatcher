@@ -173,6 +173,7 @@ def preflight(src: Path) -> None:
             "script to a Windows machine and run it there."
         )
     required = [ENTRY, ".pxrd-root", *REQUIREMENT_FILES,
+                "data/README.md", "runtime_defaults.example.json",
                 "backend/src/pxrd_backend/matching/pipeline.py",
                 "frontend/src/pxrd_frontend/app/launcher.py"]
     missing = [m for m in required if not (src / m).is_file()]
@@ -275,6 +276,7 @@ def main() -> None:
             data_dir = dist / APP_NAME / "data"
             data_dir.mkdir(exist_ok=True)
             shutil.copy2(src / "data" / "README.md", data_dir / "README.md")
+            shutil.copy2(src / "runtime_defaults.example.json", dist / APP_NAME / "runtime_defaults.example.json")
             log("Zipping folder build...")
             shutil.make_archive(str(dist / APP_NAME), "zip", root_dir=dist, base_dir=APP_NAME)
 
@@ -291,6 +293,9 @@ def main() -> None:
         print(" Before first use: in Settings, set 'Cache file (.npz)' and")
         print(" 'Composition CSV' to local paths, or place reference files in")
         print(" the data/ directory beside the executable.")
+        print(" The app can also find recent references in Downloads.")
+        print(" Optional: create runtime_defaults.json beside the executable")
+        print(" to change initial settings without rebuilding.")
         print("=" * 68)
 
     finally:

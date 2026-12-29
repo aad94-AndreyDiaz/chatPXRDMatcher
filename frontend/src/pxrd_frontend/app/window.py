@@ -30,20 +30,23 @@ import matplotlib
 matplotlib.use("TkAgg")
 
 from pxrd_backend.config.settings import MatchConfig
+from pxrd_frontend.config.runtime_defaults import load_runtime_defaults
 from pxrd_frontend.services.export import ExportMixin
+from pxrd_frontend.services.reference_search import ReferenceSearchMixin
 from pxrd_frontend.views.help import HelpMixin
 from pxrd_frontend.views.results import ResultsMixin
 from pxrd_frontend.views.settings import SettingsMixin
 from pxrd_backend.matching.pipeline import PipelineResult, run_matching_pipeline
 
 
-class PXRDMatcherApp(SettingsMixin, ResultsMixin, ExportMixin, HelpMixin):
+class PXRDMatcherApp(SettingsMixin, ResultsMixin, ExportMixin, HelpMixin, ReferenceSearchMixin):
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("PXRD Cache Matcher")
         self.root.geometry("1280x900")
 
-        self.cfg = MatchConfig()
+        self.runtime_defaults = load_runtime_defaults()
+        self.cfg = self.runtime_defaults.match
         self.msg_queue: "queue.Queue" = queue.Queue()
         self.worker_thread: Optional[threading.Thread] = None
 
@@ -54,11 +57,14 @@ class PXRDMatcherApp(SettingsMixin, ResultsMixin, ExportMixin, HelpMixin):
         self.run_views: list[dict] = []
 
         # Plot display toggles are shared by all run tabs.
-        self.y_axis_mode = tk.StringVar(value="sqrt")
-        self.x_axis_mode = tk.StringVar(value="2theta")
+        self.y_axis_mode = tk.StringVar(value=self.runtime_defaults.desktop["y_axis_mode"])
+        self.x_axis_mode = tk.StringVar(value=self.runtime_defaults.desktop["x_axis_mode"])
 
         self._build_widgets()
+        for warning in self.runtime_defaults.warnings:
+            self._append_log(warning)
         self.root.after(100, self._poll_queue)
+        self.root.after_idle(self._start_initial_reference_searches)
 
     # ---------------- UI construction ----------------
 
@@ -69,7 +75,7 @@ class PXRDMatcherApp(SettingsMixin, ResultsMixin, ExportMixin, HelpMixin):
         ttk.Label(top, text="Experimental pattern file:").grid(
             row=0, column=0, sticky="w"
         )
-        self.exp_path_var = tk.StringVar()
+        self.exp_path_var = tk.StringVar(value=self.runtime_defaults.desktop["experimental_file"])
         ttk.Entry(
             top, textvariable=self.exp_path_var, width=80
         ).grid(row=0, column=1, sticky="we", padx=4)
@@ -159,6 +165,23 @@ class PXRDMatcherApp(SettingsMixin, ResultsMixin, ExportMixin, HelpMixin):
             )
             return
 
+        # Manual valid paths can be used immediately, even if a previously
+        # requested Downloads search is still finishing in the background.
+        for key in self._reference_active:
+            text = self.vars[key].get().strip()
+            if key == "composition_file" and not text:
+                continue
+            try:
+                ready = bool(text) and resolve_project_path(text).is_file()
+            except (OSError, ValueError, RuntimeError):
+                ready = False
+            if not ready:
+                messagebox.showinfo(
+                    "Finding data", "Please wait for the reference-file search to finish "
+                    "or enter a valid path manually."
+                )
+                return
+
         exp_path_text = self.exp_path_var.get().strip()
         if not exp_path_text:
             messagebox.showerror(
@@ -172,7 +195,7 @@ class PXRDMatcherApp(SettingsMixin, ResultsMixin, ExportMixin, HelpMixin):
         try:
             cfg = self._collect_config()
             shifts = self._generate_perturbation_shifts(cfg)
-        except ValueError as exc:
+        except (ValueError, OSError, RuntimeError) as exc:
             messagebox.showerror(
                 "Invalid setting",
                 f"Could not parse a settings field:\n{exc}",
@@ -262,6 +285,9 @@ class PXRDMatcherApp(SettingsMixin, ResultsMixin, ExportMixin, HelpMixin):
 
                 if tag == "log":
                     self._append_log(item[1])
+
+                elif tag == "reference_search_done":
+                    self._finish_reference_search(*item[1:])
 
                 elif tag == "progress":
                     (
