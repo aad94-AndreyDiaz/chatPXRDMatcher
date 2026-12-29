@@ -1,0 +1,22 @@
+# Python and local environments
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+build/
+dist/
+_build_win/
+*.spec
+# Local research data and generated output (never package these automatically)
+data/*
+!data/README.md
+*.npz
+*.npy
+*_mmap/
+*_mmap.building_*/
+*_comparison*.png
+*_matches*.csv
+.env

@@ -1,0 +1,135 @@
+"""Smoke/regression coverage for the reorganized desktop application."""
+from __future__ import annotations
+
+import csv
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import contextmanager
+from multiprocessing import get_context
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+from pxrd_backend.chemistry.composition import normalize_filename
+from pxrd_backend.config.paths import project_root, resolve_project_path
+from pxrd_backend.config.settings import MatchConfig, perturbation_shifts, validate_config
+from pxrd_backend.data.cache import get_pattern_for_structure, mmap_cache_is_valid
+from pxrd_backend.data.experimental import theta_to_d
+from pxrd_backend.matching.pipeline import run_matching_pipeline
+from pxrd_backend.reporting.matchlist import write_matchlist_csv
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def changed_directory(path):
+    previous = Path.cwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(previous)
+
+
+def create_fixture(root):
+    """Three synthetic structures; first and third match the experiment."""
+    data = root / "data"
+    data.mkdir()
+    wl = 1.5418
+    theta = np.array([20.0, 35.0, 50.0])
+    ds = theta_to_d(theta, wl)[::-1]
+    intensities = np.array([1.0, 0.8, 0.6], np.float32)[::-1]
+    np.savez(
+        data / "smallCukaCache.npz",
+        flat_d=np.concatenate([ds, ds * 1.025, ds]),
+        flat_i=np.tile(intensities, 3),
+        offsets=np.array([0, 3, 6, 9], dtype=np.int64),
+        names=np.array(["OQMD_structure_1", "OQMD_structure_2", "OQMD_structure_3"]),
+        wavelength=np.array([wl], dtype=np.float64),
+    )
+    (data / "cif_composition_list.csv").write_text(
+        "filename,reduced_composition\nstructure_1,CuO\nstructure_2,Cu2O2\nstructure_3,C\n",
+        encoding="utf-8",
+    )
+    (data / "experiment.xy").write_text("20 100\n35 64\n50 36\n", encoding="utf-8")
+
+
+class ArchitectureTests(unittest.TestCase):
+    def test_headless_backend_imports(self):
+        checked = subprocess.run(
+            [sys.executable, "-c",
+             "import sys; import pxrd_backend.matching.pipeline; "
+             "assert 'tkinter' not in sys.modules and 'matplotlib' not in sys.modules"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+
+    def test_checkout_and_override_paths(self):
+        with tempfile.TemporaryDirectory() as tmp, changed_directory(tmp):
+            with patch.dict(os.environ, {"PXRD_PROJECT_ROOT": ""}):
+                self.assertEqual(project_root(), ROOT)
+                self.assertEqual(MatchConfig().cache_file, ROOT / "data/smallCukaCache.npz")
+            with patch.dict(os.environ, {"PXRD_PROJECT_ROOT": tmp}):
+                cfg = MatchConfig(mmap_dir=Path("cache/custom"))
+                self.assertEqual(cfg.cache_file, Path(tmp) / "data/smallCukaCache.npz")
+                self.assertEqual(cfg.resolved_mmap_dir(), Path(tmp) / "cache/custom")
+                self.assertEqual(resolve_project_path(Path(tmp) / "absolute"), Path(tmp) / "absolute")
+            with patch.dict(os.environ, {"PXRD_PROJECT_ROOT": ""}), \
+                 patch.object(sys, "frozen", True, create=True), \
+                 patch.object(sys, "executable", str(Path(tmp) / "PXRD_Cache_Matcher.exe")):
+                self.assertEqual(project_root(), Path(tmp))
+
+    def test_config_and_paths(self):
+        cfg = MatchConfig(perturbation_enabled=True, perturbation_range=0.2, perturbation_count=3)
+        np.testing.assert_allclose(perturbation_shifts(cfg), [-0.2, 0, 0.2])
+        self.assertEqual(normalize_filename(r"C:\\folder\\sample.cif"), "sample")
+        cfg.nproc = 0
+        with self.assertRaises(ValueError):
+            validate_config(cfg)
+
+
+class PipelineTests(unittest.TestCase):
+    def test_matching_exports_and_spawn(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"PXRD_PROJECT_ROOT": tmp}):
+            root = Path(tmp)
+            create_fixture(root)
+            cfg = MatchConfig(
+                nproc=1, ranges_per_process=2, top_n=3,
+                excluded_elements="C", target_composition_known=True,
+                target_composition="C", compositional_guess_enabled=True,
+                compositional_guess_composition="Cu2O2",
+            )
+            progress = []
+            # Exercise the portable spawn path on Linux as well as Windows.
+            with patch("pxrd_backend.matching.pipeline.get_context", return_value=get_context("spawn")):
+                result = run_matching_pipeline(cfg, Path("data/experiment.xy"), lambda _: None,
+                                               lambda done, total: progress.append((done, total)))
+            self.assertEqual(result.number_of_structures, 3)
+            self.assertEqual(result.number_of_structures_scored, 2)
+            self.assertEqual(result.top_rows[0][2], "OQMD_structure_1")
+            self.assertEqual(result.target_report[0]["full_name"], "OQMD_structure_3")
+            self.assertEqual({row[1] for row in result.compositional_guess_bucket},
+                             {"OQMD_structure_1", "OQMD_structure_2"})
+            self.assertEqual(progress[-1][0], progress[-1][1])
+            self.assertTrue(mmap_cache_is_valid(cfg.resolved_mmap_dir(), cfg.wavelength))
+            x, _, y = get_pattern_for_structure(0, result.offsets, result.flat_d,
+                                                 result.flat_i, result.wavelength)
+            np.testing.assert_allclose(x, [20, 35, 50], rtol=1e-6)
+            np.testing.assert_allclose(y, [100, 80, 60], rtol=1e-6)
+            report = root / "results" / "matches.csv"
+            write_matchlist_csv(result.experimental_file, result, report)
+            with report.open(newline="", encoding="utf-8") as f:
+                rows = list(csv.reader(f))
+            self.assertIn(["# Structures scored (post-exclusion)", "2"], rows)
+            self.assertIn(["# Target composition report"], rows)
+            self.assertIn(["# Experimental file", str(root / "data/experiment.xy")], rows)
+            # Release read-only memmaps before deleting the fixture on Windows.
+            del result
+
+
+if __name__ == "__main__":
+    unittest.main()
