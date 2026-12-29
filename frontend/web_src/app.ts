@@ -7,7 +7,6 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
 const input = (id: string) => byId<HTMLInputElement>(id);
 const select = (id: string) => byId<HTMLSelectElement>(id);
 const btn = (id: string) => byId<HTMLButtonElement>(id);
-const dialog = () => byId<HTMLDialogElement>("file-dialog");
 function element<K extends keyof HTMLElementTagNameMap>(
   tag: K, cls = "", text?: string
 ): HTMLElementTagNameMap[K] {
@@ -32,11 +31,6 @@ function message(text: string, kind: "error" | "success" = "error"): void {
   node.dataset.kind = kind;
   node.hidden = !text;
 }
-function directoryMessage(text: string): void {
-  const node = byId("directory-message");
-  node.textContent = text;
-  node.hidden = !text;
-}
 function showError(error: unknown): void { message(errorMessage(error)); }
 
 let initial: RuntimeConfig;
@@ -49,9 +43,7 @@ let runCount = -1;
 let activeRuns: MatchingRun[] = [];
 let runState: RunState = "idle";
 let displayed: DiffractionTrace | null = null;
-let fileTarget = "";
-let fileKind: FileKind = "cache";
-let directoryData: DirectoryData | undefined;
+let nativePickerInFlight = false;
 let startInFlight = false;
 let stopInFlight = false;
 let currentRunGeneration = -1;
@@ -59,7 +51,6 @@ let experimentalUploadInFlight = false;
 let pollInFlight: Promise<void> | undefined;
 let rowsRequest = 0;
 let plotRequest = 0;
-let directoryRequest = 0;
 let fieldsVersion = 0;
 const discoveryVersions: Record<ReferenceKey, number> = {cache_file: 0, composition_file: 0};
 const pageSize = 100;
@@ -178,6 +169,9 @@ function makeFields(): void {
           const row = element("div", "pathrow");
           const browseButton = makeButton("Browse", () => void browse(key, kind).catch(showError));
           browseButton.setAttribute("aria-label", "Browse " + label);
+          browseButton.dataset.filePicker = key;
+          browseButton.id = key + "-browse";
+          browseButton.title = "Open operating system file picker";
           const findButton = makeButton("▶", () => void discover([key as ReferenceKey]), "Find Path in Your Computer");
           findButton.classList.add("find-button");
           findButton.setAttribute("aria-label", "Find Path in Your Computer: " + label);
@@ -281,66 +275,59 @@ function collect(): StartPayload {
   }};
 }
 
-async function browse(key: string, kind: FileKind): Promise<void> {
-  fileTarget = key;
-  fileKind = kind;
-  directoryData = undefined;
-  directoryMessage("");
-  byId("directory-entries").replaceChildren(element("p", "", "Loading directory…"));
-  dialog().showModal();
-  const path = input(key).value;
-  const parent = path ? path.replace(/[\\/][^\\/]*$/, "") : "";
-  try { await directory(parent); }
-  catch { await directory("").catch(error => directoryMessage(errorMessage(error))); }
-}
-async function directory(path: string): Promise<void> {
-  const request = ++directoryRequest;
-  directoryMessage("");
-  const data = await api<DirectoryData>(query("files", {path, kind: fileKind}));
-  if (request !== directoryRequest || !dialog().open) return;
-  directoryData = data;
-  input("directory").value = data.path;
-  const entries = byId("directory-entries");
-  entries.replaceChildren();
-  for (const item of data.entries) {
-    const file = makeButton("", () => {
-      if (item.directory) {
-        void directory(item.path).catch(error => directoryMessage(errorMessage(error)));
-      } else {
-        input(fileTarget).value = item.path;
-        dialog().close();
-      }
-    });
-    file.append(element("span", "file-indicator", item.directory ? "▱" : "▤"), element("span", "", item.name));
-    file.setAttribute("aria-label", (item.directory ? "Open directory " : "Select file ") + item.name);
-    entries.append(file);
+function setPickerControls(disabled: boolean): void {
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-file-picker]")) {
+    button.disabled = disabled;
   }
-  if (!data.entries.length) entries.append(element("p", "", "No matching files in this directory."));
+  btn("reset").disabled = disabled;
+  updateRunControls();
 }
-btn("close-dialog").onclick = () => dialog().close();
-dialog().addEventListener("close", () => { directoryRequest += 1; });
-function navigateDirectory(path: string): void {
-  void directory(path).catch(error => directoryMessage(errorMessage(error)));
+
+async function browse(key: string, kind: FileKind): Promise<void> {
+  if (nativePickerInFlight || experimentalUploadInFlight) return;
+  const field = input(key);
+  nativePickerInFlight = true;
+  field.disabled = true;
+  setPickerControls(true);
+  message("");
+  try {
+    const selected = await api<{path: string | null}>("pick-file", {kind, path: field.value});
+    if (selected.path) {
+      field.value = selected.path;
+      if (kind !== "experimental") {
+        // Invalidate any discovery request issued before the user's selection.
+        const referenceKey = key as ReferenceKey;
+        discoveryVersions[referenceKey] += 1;
+        btn(key + "-find").disabled = false;
+        byId(key + "-status").textContent = "Selected file";
+        byId(key + "-status").dataset.found = "true";
+      }
+    }
+  } catch (error) {
+    if (kind === "experimental") {
+      initial.native_file_picker = false;
+      message(errorMessage(error) + " Click Browse again to use the browser's file picker.");
+    } else showError(error);
+  } finally {
+    nativePickerInFlight = false;
+    field.disabled = false;
+    setPickerControls(false);
+  }
 }
-btn("open-directory").onclick = () => navigateDirectory(input("directory").value);
-input("directory").addEventListener("keydown", event => {
-  if (event.key === "Enter") navigateDirectory(input("directory").value);
-});
-for (const key of ["parent", "home", "root"] as const) {
-  btn(key).onclick = () => navigateDirectory(directoryData?.[key] ?? "");
-}
-// Keep the reference path browser for large backend files. Experimental
-// patterns use the browser's native OS picker instead.
-btn("browse-experimental").onclick = () => input("experimental-picker").click();
+
+btn("browse-experimental").onclick = () => {
+  // A headless backend (Docker/HPC) has no OS window. The browser's own
+  // native picker is still suitable for small experimental patterns.
+  if (initial.native_file_picker) void browse("experimental_file", "experimental");
+  else input("experimental-picker").click();
+};
 input("experimental-picker").onchange = async () => {
   const picker = input("experimental-picker");
   const file = picker.files?.[0];
   picker.value = ""; // Allow selecting the same file again after edits.
-  if (!file || experimentalUploadInFlight) return;
+  if (!file || experimentalUploadInFlight || nativePickerInFlight) return;
   experimentalUploadInFlight = true;
-  btn("browse-experimental").disabled = true;
-  btn("reset").disabled = true;
-  btn("run").disabled = true;
+  setPickerControls(true);
   input("experimental_file").disabled = true;
   message("Importing " + file.name + "…", "success");
   try {
@@ -351,10 +338,8 @@ input("experimental-picker").onchange = async () => {
     showError(error);
   } finally {
     experimentalUploadInFlight = false;
-    btn("browse-experimental").disabled = false;
-    btn("reset").disabled = false;
     input("experimental_file").disabled = false;
-    updateRunControls();
+    setPickerControls(false);
   }
 };
 
@@ -364,7 +349,7 @@ btn("reset").onclick = () => {
   if (selected !== null) void selectRow(selected, selectedName).catch(showError);
 };
 btn("run").onclick = async () => {
-  if (startInFlight || stopInFlight || experimentalUploadInFlight || isMatching()) return;
+  if (startInFlight || stopInFlight || nativePickerInFlight || experimentalUploadInFlight || isMatching()) return;
   message("");
   startInFlight = true;
   updateRunControls();
@@ -435,7 +420,7 @@ function setEmptyResults(text: string, detail: string): void {
 }
 function isMatching(): boolean { return runState === "running" || runState === "stopping"; }
 function updateRunControls(): void {
-  btn("run").disabled = startInFlight || stopInFlight || experimentalUploadInFlight || isMatching();
+  btn("run").disabled = startInFlight || stopInFlight || nativePickerInFlight || experimentalUploadInFlight || isMatching();
   btn("stop").disabled = startInFlight || stopInFlight || runState !== "running";
 }
 function poll(): Promise<void> {

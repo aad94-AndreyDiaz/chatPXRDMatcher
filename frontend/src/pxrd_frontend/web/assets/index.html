@@ -39,7 +39,7 @@
           <label for="experimental_file" id="experiment-title">Experimental pattern</label>
           <div class="pathrow">
             <input id="experimental_file" type="text" placeholder="Enter a path or browse for a pattern file" autocomplete="off">
-            <button type="button" id="browse-experimental" disabled>Browse</button>
+            <button type="button" id="browse-experimental" data-file-picker="experimental_file" title="Open operating system file picker" disabled>Browse</button>
             <input id="experimental-picker" type="file" accept=".xy,.dat,.csv,.txt" aria-label="Choose experimental pattern file" hidden>
           </div>
         </div>
@@ -148,7 +148,7 @@
     <section id="help" class="panel" aria-labelledby="help-title" hidden>
       <div class="panel-heading"><div><h2 id="help-title">Using PXRD Matcher</h2><p>Prepare a matching run and inspect its results.</p></div></div>
       <div class="help-grid">
-        <article class="help-card"><h3>Reference data</h3><p>Choose an experimental pattern using your operating system’s file picker, or enter a path accessible to the matching engine. Browser-selected patterns are copied to the local data/experimental_uploads folder. The reference-file arrow searches the configured path, data folder, and recent Downloads.</p></article>
+        <article class="help-card"><h3>Reference data</h3><p>Browse opens the operating system’s file picker for experimental patterns and reference files. Paths are used directly without copying data. On a headless service, enter reference paths manually or use the reference-file arrow; experimental Browse uses the browser’s native picker instead.</p></article>
         <article class="help-card"><h3>Matching and plots</h3><p>Matching uses the native Numba kernels, memory-mapped cache and multiprocessing engine. Results and settings are shown together in the Workspace. Use Stop to cancel the current matching batch. Select a result to compare peaks or save reports.</p></article>
         <article class="help-card"><h3>Settings and perturbation</h3><p>Changes in Settings apply to the next run. When perturbations are enabled, each shift has its own results and automatically named export files. A blank composition CSV disables chemistry lookup.</p></article>
         <article class="help-card"><h3>Local computing</h3><p>All computations and reference files remain in the current machine or container. If using a container, mount the directories containing your data.</p></article>
@@ -157,16 +157,5 @@
   </main>
   <footer class="app-footer"><span>PXRD Matcher</span><span>Local scientific analysis · No cloud processing</span></footer>
 
-  <dialog id="file-dialog" aria-labelledby="dialog-title">
-    <div class="dialog-header"><div><h2 id="dialog-title">Select local file</h2><p>Browse files accessible to the local backend.</p></div><button type="button" id="close-dialog" aria-label="Close file browser">Close</button></div>
-    <div class="dialog-body">
-      <label for="directory">Current directory</label>
-      <div class="pathrow"><input id="directory" autocomplete="off"><button type="button" id="open-directory">Go</button></div>
-      <div class="directory-actions"><button type="button" id="parent">↑ Parent</button><button type="button" id="home">Home</button><button type="button" id="root">Project</button></div>
-      <div id="directory-message" class="notice" role="status" hidden></div>
-      <div id="directory-entries"></div>
-    </div>
-    <div class="dialog-footer">Select a file to use its local path.</div>
-  </dialog>
 </body>
 </html>

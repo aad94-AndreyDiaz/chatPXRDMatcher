@@ -17,7 +17,40 @@ from urllib.parse import urlencode
 from pxrd_backend.config.paths import project_root
 from pxrd_backend.config.platform import _quota_limit, available_cpu_count, worker_start_method
 from pxrd_frontend.web.server import LocalHTTPServer, MAX_EXPERIMENTAL_BYTES, import_experimental
+from pxrd_frontend.web.native_picker import choose_file
 from test_monorepo import create_fixture
+
+
+def _simulated_picker_worker(sender, kind, directory, filename):
+    # Stand in for the OS dialog while exercising real spawn + pipe handling.
+    sender.send({"path": None if filename.startswith("cancel") else str(Path(directory) / filename)})
+    sender.close()
+
+
+class NativePickerTests(unittest.TestCase):
+    def test_direct_paths_and_cancellation_in_spawned_dialog(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            create_fixture(root)
+            files = {"cache": root / "data/smallCukaCache.npz",
+                     "composition": root / "data/cif_composition_list.csv",
+                     "experimental": root / "data/experiment.xy"}
+            cancel_file = root / "data/cancel.xy"
+            cancel_file.write_text("10 20")
+            with patch("pxrd_frontend.web.native_picker.native_picker_available", return_value=True), \
+                 patch("pxrd_frontend.web.native_picker._picker_worker", new=_simulated_picker_worker):
+                for kind, path in files.items():
+                    with self.subTest(kind=kind):
+                        self.assertEqual(choose_file(kind, str(path)), {"path": str(path)})
+                self.assertEqual(choose_file("experimental", str(cancel_file)), {"path": None})
+                with self.assertRaisesRegex(ValueError, "supported"):
+                    choose_file("cache", str(files["experimental"]))
+            with patch("pxrd_frontend.web.native_picker.native_picker_available", return_value=False):
+                with self.assertRaisesRegex(RuntimeError, "No graphical desktop"):
+                    choose_file("cache", str(files["cache"]))
+            with self.assertRaisesRegex(ValueError, "Unknown file type"):
+                choose_file("not-a-file-type", "")
+            self.assertFalse((root / "data/experimental_uploads").exists())
 
 
 class PlatformTests(unittest.TestCase):
@@ -130,6 +163,17 @@ class WebTests(unittest.TestCase):
                     request("/api/config", headers={"Origin": "https://malicious.example"}, expected=403)
                     config = request("/api/config")
                     self.assertIn("nproc", config["match"])
+                    self.assertIsInstance(config["native_file_picker"], bool)
+                    request("/api/files", expected=404)
+                    request("/api/pick-file", {"kind": "cache", "path": ""}, authenticated=False, expected=403)
+                    reference_path = str(root / "data/smallCukaCache.npz")
+                    with patch("pxrd_frontend.web.server.choose_file", return_value={"path": reference_path}) as picker:
+                        self.assertEqual(request("/api/pick-file", {"kind": "cache", "path": ""}), {"path": reference_path})
+                        picker.assert_called_once_with("cache", "")
+                    with patch("pxrd_frontend.web.server.choose_file", return_value={"path": None}):
+                        self.assertEqual(request("/api/pick-file", {"kind": "composition", "path": ""}), {"path": None})
+                    with patch("pxrd_frontend.web.server.native_picker_available", return_value=False):
+                        self.assertFalse(request("/api/config")["native_file_picker"])
                     found = request("/api/discover", {"cache_file": "missing/smallCukaCache.npz",
                                     "composition_file": "missing/cif_composition_list.csv"})
                     self.assertEqual(Path(found["cache_file"]["path"]), root / "data/smallCukaCache.npz")

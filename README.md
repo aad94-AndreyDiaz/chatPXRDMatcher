@@ -24,6 +24,7 @@ chatPXRDMatcher/
 │   └── src/pxrd_frontend/
 │       ├── web/                           # Local browser service
 │       │   ├── server.py                  # Loopback HTTP API and asset serving
+│       │   ├── native_picker.py           # Native graphical file dialogs
 │       │   ├── session.py                 # Run orchestration, progress and exports
 │       │   └── assets/
 │       │       ├── index.html             # Browser interface structure
@@ -146,7 +147,7 @@ python run_web.py
 Open **http://127.0.0.1:8765** if the browser does not open automatically.
 The optional `--port 8766` changes the port; `--no-browser` skips opening
 the browser. After installation, `pxrd-web` is another entry point.
-Tk and a windowing system are not required for the web interface.
+Tk and a windowing system are not required to run the web interface; native host file dialogs require an available graphical desktop and dialog toolkit.
 
 The Workspace displays diffraction plots and ranked results on the left,
 with independently scrollable matching settings on the right (stacked on
@@ -165,15 +166,23 @@ tables and diffraction plots directly in your browser. A private local Python se
 multiprocessing engine. File paths, search, memory-mapped reference data,
 composition filters, perturbation runs, reported matches, plot axes and
 CSV/PNG exports use that local service. The browser does not upload the
-reference cache or run the numerical kernels itself. The experimental pattern’s
-**Browse** button opens the operating system's native file picker (.xy, .dat,
-.csv, .txt). Because browsers do not disclose full local paths, the selected
-file (up to 64 MiB) is copied only to the local Python service, into a unique
-directory under `data/experimental_uploads/` in the runtime root, and its
-path fills the pattern field. The original file is not modified. Blank export
-paths save results beside that imported copy; set explicit output paths to
-save elsewhere. You may also enter an existing backend file path directly
-to avoid copying it (including on HPC). The service binds to
+reference cache or run the numerical kernels itself. All **Browse** buttons
+(experimental pattern, PXRD cache, and composition CSV) use the host operating
+system's native file dialog and return the selected original path directly.
+No files are copied or uploaded when that dialog is used; blank output paths
+therefore save beside the original experimental file. On Linux, the dialog
+uses the available GTK/KDE picker or falls back to Tk; Windows and macOS use
+Tk's native file dialog. The graphical picker is isolated from the HTTP and
+matching workers. Manual path entry and automatic reference discovery remain
+available.
+
+When the matching service has no graphical desktop (for example a headless
+Docker or HPC run), enter reference paths accessible to the backend or use
+reference discovery. The experimental Browse control falls back to the
+browser's native picker: only the selected experimental pattern (up to
+64 MiB) is copied into `data/experimental_uploads/` in the runtime root;
+blank exports then save alongside that imported copy. Reference datasets
+are never transferred through the browser. The service binds to
 loopback with same-origin and per-process token checks; this is a single-user
 local application, not a public or multi-user web server. Stop it with Ctrl+C.
 

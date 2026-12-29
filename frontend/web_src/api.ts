@@ -14,19 +14,12 @@ interface RuntimeConfig {
   match: MatchSettings;
   desktop: DesktopSettings;
   warnings: string[];
+  native_file_picker: boolean;
 }
 type ReferenceKey = "cache_file" | "composition_file";
-type FileKind = "cache" | "composition";
+type FileKind = "cache" | "composition" | "experimental";
 interface ReferenceFound { path: string | null; message: string }
 type DiscoveryResult = Partial<Record<ReferenceKey, ReferenceFound>>;
-interface DirectoryEntry { name: string; path: string; directory: boolean }
-interface DirectoryData {
-  path: string;
-  parent: string;
-  home: string;
-  root: string;
-  entries: DirectoryEntry[];
-}
 interface MatchingRun {
   id: number;
   shift: number;
@@ -108,8 +101,8 @@ async function api<T>(path: string, body?: object): Promise<T> {
   return result as T;
 }
 
-// A browser cannot expose the selected file's absolute path. Send only the
-// selected experimental file to the authenticated local Python service.
+// Headless-service fallback: a browser picker cannot expose absolute paths.
+// Send only the selected experimental file, never reference data.
 async function importExperimental(file: File): Promise<{path: string}> {
   const response = await fetch("/api/" + query("experimental", {filename: file.name}), {
     method: "POST",

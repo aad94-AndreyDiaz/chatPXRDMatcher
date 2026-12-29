@@ -61,7 +61,7 @@ button:disabled { color: #8793a2; opacity: .7; cursor: not-allowed; }
 
 .experiment-card { background: white; border: 1px solid #d3e0ec; border-radius: var(--radius); margin-bottom: 19px; overflow: hidden; }
 .card-header { padding: 19px 22px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 11px; }
-.card-header p,.panel-heading p,.dialog-header p { margin-top: 4px; color: var(--muted); font-size: 13px; }
+.card-header p,.panel-heading p { margin-top: 4px; color: var(--muted); font-size: 13px; }
 .experiment-fields { display: flex; gap: 14px; align-items: flex-end; padding: 13px 17px 14px; }
 .experiment-input label { font-size: 13px; }
 .run-actions { display: flex; gap: 8px; flex-shrink: 0; align-items: center; }
@@ -71,7 +71,7 @@ button:disabled { color: #8793a2; opacity: .7; cursor: not-allowed; }
 .stop-icon { width: 9px; height: 9px; border-radius: 1px; background: currentColor; }
 .experiment-input { flex: 1; min-width: 0; }
 .field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
-.field label,.field .field-label,.composition-search label,.dialog-body>label { color: #34475a; font-size: 12px; font-weight: 650; }
+.field label,.field .field-label,.composition-search label { color: #34475a; font-size: 12px; font-weight: 650; }
 .experiment-fields input { min-height: 43px; }
 .experiment-fields .pathrow button { min-height: 43px; }
 .pathrow { display: flex; gap: 8px; align-items: center; min-width: 0; }
@@ -184,23 +184,6 @@ canvas { width: 100%; height: auto; display: block; }
 .sources-document h3 { font-size: 16px; }
 .sources-document .placeholder { color: var(--muted); margin-top: 8px; }
 .app-footer { max-width: 1800px; margin: auto; display: flex; gap: 12px; justify-content: space-between; padding: 19px 36px 25px; color: var(--subtle); font-size: 12px; border-top: 1px solid var(--line); }
-
-dialog { width: min(760px, calc(100vw - 32px)); max-height: 84vh; border-radius: 12px; padding: 0; border: 1px solid #d8e1eb; color: var(--ink); box-shadow: 0 20px 70px #1c385536; }
-dialog::backdrop { background: #20374d70; }
-.dialog-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 20px 22px; border-bottom: 1px solid var(--line); }
-.dialog-header h2 { font-size: 18px; }
-.dialog-body { padding: 18px 22px; }
-.dialog-body>label { display: block; margin-bottom: 6px; }
-.directory-actions { display: flex; gap: 8px; margin: 10px 0 14px; }
-.directory-actions button { min-height: 32px; color: var(--primary); background: #f7faff; }
-#directory-entries { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
-#directory-entries button { width: 100%; justify-content: flex-start; padding: 10px 13px; border: 0; border-radius: 0; border-bottom: 1px solid #e8edf2; background: white; white-space: normal; overflow-wrap: anywhere; text-align: left; }
-#directory-entries button:last-child { border-bottom: 0; }
-#directory-entries button:hover { background: #edf5ff; }
-.file-indicator { display: grid; place-items: center; width: 25px; height: 25px; color: var(--primary); background: var(--primary-soft); border-radius: 5px; flex-shrink: 0; }
-#directory-entries p { padding: 14px; color: var(--muted); font-size: 13px; }
-.dialog-footer { padding: 12px 22px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); background: #f7f9fb; }
-#directory-message { margin: 8px 0 12px; }
 
 @media (max-width: 1000px) {
   .header-inner { gap: 18px; padding-inline: 24px; }

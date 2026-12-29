@@ -61,6 +61,28 @@ def main():
                     page = browser.new_page(viewport={"width": 1440, "height": 1000})
                     errors = []
                     page.on("pageerror", lambda error: errors.append(str(error)))
+                    # Test the browser wiring without opening a real OS window in CI.
+                    native = True
+                    chosen = {"cache": str(root / "data/smallCukaCache.npz"),
+                              "composition": str(root / "data/cif_composition_list.csv"),
+                              "experimental": str(root / "data/experiment.xy")}
+                    selections = []
+
+                    def mock_config(route):
+                        response = route.fetch()
+                        config = response.json()
+                        config["native_file_picker"] = native
+                        route.fulfill(response=response, json=config)
+
+                    def mock_picker(route):
+                        payload = route.request.post_data_json
+                        kind = payload["kind"]
+                        selections.append(kind)
+                        path = chosen[kind] if payload["path"] != "cancel" else None
+                        route.fulfill(json={"path": path})
+
+                    page.route("**/api/config", mock_config)
+                    page.route("**/api/pick-file", mock_picker)
                     page.goto(url)
                     expect(page.locator("#status")).to_have_text("Ready", timeout=15000)
                     expect(page.locator("#cache_file-status")).to_contain_text("Found", timeout=15000)
@@ -100,13 +122,34 @@ def main():
                     page.locator("#cache_file").fill("missing/smallCukaCache.npz")
                     page.locator("#cache_file-find").click()
                     expect(page.locator("#cache_file")).to_have_value(str(root / "data/smallCukaCache.npz"))
-                    # Browser-native chooser, not the reference directory dialog.
+                    # All three Browse controls share the OS-dialog path endpoint.
+                    for kind, field_id, browse_id in [
+                        ("cache", "cache_file", "cache_file-browse"),
+                        ("composition", "composition_file", "composition_file-browse"),
+                        ("experimental", "experimental_file", "browse-experimental"),
+                    ]:
+                        page.locator(f"#{field_id}").fill("")
+                        page.locator(f"#{browse_id}").click()
+                        expect(page.locator(f"#{field_id}")).to_have_value(chosen[kind])
+                        expect(page.locator(f"#{browse_id}")).to_be_enabled()
+                    assert selections == ["cache", "composition", "experimental"]
+                    page.locator("#experimental_file").fill("cancel")
+                    page.locator("#browse-experimental").click()
+                    expect(page.locator("#browse-experimental")).to_be_enabled()
+                    expect(page.locator("#experimental_file")).to_have_value("cancel")
+                    expect(page.locator("#file-dialog")).to_have_count(0)
+
+                    # On a headless service the browser's native experimental
+                    # chooser still works and sends only the small pattern.
+                    native = False
+                    page.reload()
+                    expect(page.locator("#cache_file-status")).to_contain_text("Found", timeout=15000)
                     with page.expect_file_chooser() as chooser:
                         page.locator("#browse-experimental").click()
                     chooser.value.set_files(str(root / "data/experiment.xy"))
                     expect(page.locator("#experimental_file")).not_to_have_value("")
                     expect(page.locator("#browse-experimental")).to_be_enabled()
-                    expect(page.locator("#file-dialog")).not_to_be_visible()
+                    expect(page.locator("#file-dialog")).to_have_count(0)
                     imported = Path(page.locator("#experimental_file").input_value())
                     assert imported.parent.parent == root / "data/experimental_uploads"
                     assert imported.name == "experiment.xy"

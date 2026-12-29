@@ -7,13 +7,15 @@ import multiprocessing
 import secrets
 import shutil
 import tempfile
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PureWindowsPath
 from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
-from pxrd_backend.config.paths import project_root, resolve_project_path
+from pxrd_backend.config.paths import project_root
 from pxrd_frontend.web.session import LocalSession, traces
+from pxrd_frontend.web.native_picker import choose_file, native_picker_available
 
 
 ASSETS = Path(__file__).parent / "assets"
@@ -54,25 +56,6 @@ def import_experimental(filename, source, size):
     return {"path": str(path)}
 
 
-def list_files(path, kind):
-    base = resolve_project_path(path) if path else project_root()
-    if not base.is_dir():
-        raise ValueError("Directory does not exist")
-    extensions = {"cache": {".npz"}, "composition": {".csv"}, "experimental": EXPERIMENTAL_EXTENSIONS}
-    allowed = extensions.get(kind)
-    entries = []
-    for p in sorted(base.iterdir(), key=lambda x: x.name.casefold()):
-        try:
-            directory = p.is_dir()
-            if directory or (p.is_file() and (allowed is None or p.suffix.lower() in allowed)):
-                entries.append({"name": p.name, "path": str(p), "directory": directory})
-        except OSError:
-            pass
-        if len(entries) >= 1000:
-            break
-    return {"path": str(base), "parent": str(base.parent), "home": str(Path.home()),
-            "root": str(project_root()), "entries": entries}
-
 
 class LocalHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
@@ -81,6 +64,7 @@ class LocalHTTPServer(ThreadingHTTPServer):
         super().__init__(address, Handler)
         self.session = session or LocalSession()
         self.token = secrets.token_urlsafe(32)
+        self.picker_lock = threading.Lock()
         port = public_port or self.server_port
         self.allowed_hosts = {f"localhost:{port}", f"127.0.0.1:{port}"}
 
@@ -149,6 +133,13 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json(session.start(body))
                 elif path == "/api/stop":
                     self.send_json(session.stop(body))
+                elif path == "/api/pick-file":
+                    if not self.server.picker_lock.acquire(blocking=False):
+                        raise ValueError("A file picker is already open.")
+                    try:
+                        self.send_json(choose_file(body.get("kind"), body.get("path", "")))
+                    finally:
+                        self.server.picker_lock.release()
                 elif path == "/api/discover":
                     self.send_json(session.discover(body))
                 elif path == "/api/save":
@@ -158,11 +149,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/config":
-                self.send_json(session.initial())
+                self.send_json({**session.initial(), "native_file_picker": native_picker_available()})
             elif path == "/api/status":
                 self.send_json(session.status())
-            elif path == "/api/files":
-                self.send_json(list_files(get("path"), get("kind")))
             elif path == "/api/rows":
                 self.send_json(session.rows(int(get("run")), get("kind", "top"),
                                             int(get("offset", "0")), int(get("limit", "100"))))
