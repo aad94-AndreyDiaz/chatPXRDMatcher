@@ -1,9 +1,10 @@
 # chatPXRDMatcher
 
-A desktop PXRD cache matcher for identifying candidate crystal structures
+A native desktop and local-browser PXRD cache matcher for identifying candidate crystal structures
 from experimental powder X-ray diffraction patterns. The Tkinter frontend
-runs a local, Numba-accelerated multiprocessing backend; no server or network
-connection is needed for matching.
+and browser interfaces use the same Numba-accelerated multiprocessing backend.
+All matching runs on the computer hosting the application; no cloud server,
+remote compute, or internet connection is needed after installation.
 
 ## Repository layout
 
@@ -17,7 +18,8 @@ chatPXRDMatcher/
 │       ├── config/      # initial desktop runtime settings
 │       ├── components/  # reusable hover tooltip
 │       ├── views/       # settings, results/plots, help
-│       └── services/    # figure export and reference-file search
+│       ├── services/    # figure export and reference-file search
+│       └── web/         # private local HTTP API and client-rendered browser UI
 ├── backend/
 │   ├── pyproject.toml
 │   ├── requirements.txt
@@ -30,10 +32,13 @@ chatPXRDMatcher/
 ├── data/                # local reference files; ignored by Git
 ├── docs/                # architecture and migration notes
 ├── scripts/             # cluster/Linux launcher
+├── deployment/          # Docker and Apptainer definitions
 ├── tests/               # portable paths and synthetic matching regression
 ├── runtime_defaults.example.json # optional deployment configuration
-├── run_pxrd.py          # source entry point
-└── build_exe.py         # Windows distribution builder
+├── run_pxrd.py          # native Tk entry point
+├── run_web.py           # local browser entry point
+├── build.py             # native packaging on each OS
+└── build_exe.py         # legacy Windows distribution builder
 ```
 
 Frontend imports backend. Backend never imports the frontend, Tkinter,
@@ -41,7 +46,7 @@ or Matplotlib, and can be installed and tested independently.
 
 ## Run the application
 
-Python 3.10+ and Tk are required. From the repository root, using a virtual
+Use Python 3.10+ (3.12 recommended) with Tk for the desktop application. From the repository root, using a virtual
 environment or the desired Conda environment:
 
 ```bash
@@ -68,14 +73,96 @@ bash /path/to/chatPXRDMatcher/scripts/run_pxrd_gui.sh
 The shell script discovers the repository relative to itself; it does not
 assume an HPC account, mount point, or current working directory.
 
+## Local browser interface
+
+Install the same packages as the desktop application, then:
+
+```bash
+python run_web.py
+```
+
+Open **http://127.0.0.1:8765** if the browser does not open automatically.
+The optional `--port 8766` changes the port; `--no-browser` skips opening
+the browser. After installation, `pxrd-web` is another entry point.
+Tk and a windowing system are not required for the web interface.
+
+HTML, CSS, and JavaScript render the controls, tables and diffraction plots
+in your browser. A private local Python service runs the original Numba and
+multiprocessing engine. File paths, search, memory-mapped reference data,
+composition filters, perturbation runs, reported matches, plot axes and
+CSV/PNG exports use that local service. The browser does not upload the
+reference cache or run the numerical kernels itself. The service binds to
+loopback with same-origin and per-process token checks; this is a single-user
+local application, not a public or multi-user web server. Stop it with Ctrl+C.
+
+## Cross-platform native packaging
+
+On the target operating system (Windows, macOS or Linux), install Python
+with Tk and the project dependencies:
+
+```bash
+python -m pip install -e ./backend -e ./frontend pyinstaller
+python build.py --mode both
+```
+
+`--mode desktop` or `--mode web` builds just one interface. The default
+one-directory packages in `dist/` are ZIP files on Windows/macOS GUI and
+tar.gz files on Linux/macOS web. Keep the extracted package together.
+For a single executable where supported, pass `--onefile` (not the
+windowed macOS .app). Build separately for each OS and CPU architecture;
+one executable cannot run on every OS. Reference files remain separate.
+The matrix workflow tests the source on Windows, macOS and Linux and
+builds native artifacts when it is dispatched manually or a v* tag is pushed.
+
+## Docker (local browser, no display server)
+
+From the checkout root:
+
+```bash
+docker build -f deployment/docker/Dockerfile -t pxrd-matcher .
+docker run --rm -it -p 127.0.0.1:8765:8765 \
+  --mount type=bind,source="$PWD",target=/workspace pxrd-matcher
+```
+
+Open http://127.0.0.1:8765. On Windows PowerShell, use
+`--mount "type=bind,source=$($PWD.Path),target=/workspace"` instead.
+On Linux, if the mounted directory is not writable as the image's
+unprivileged user, add `--user "$(id -u):$(id -g)"` before the image
+name. Put reference files and experiment files in the mounted checkout's
+`data/` directory, or mount additional folders. The container only sees
+files mounted into it; to discover host Downloads, explicitly bind the
+host Downloads folder into the container home (or copy files to data/).
+On Docker Desktop, the CPU and RAM allocated to the Docker VM limit
+matching performance; set resource allocations for the workload.
+Do not publish the port on all host network interfaces.
+
+## Apptainer / HPC (local browser, no display server)
+
+From the checkout root, on a Linux system with Apptainer and permission
+to build images:
+
+```bash
+apptainer build pxrd.sif deployment/apptainer/pxrd.def
+apptainer run --bind "$PWD:/workspace" pxrd.sif
+```
+
+In an allocated SLURM job, the engine detects the CPU allocation. Use
+the site's approved SSH port forwarding or remote desktop mechanism
+to reach port 8765 on the compute node from your local browser. In that
+case computation runs **on the allocated compute node**, not on your
+laptop. To use your laptop CPU, run the native application or container
+on your laptop instead. Apptainer itself requires a Linux host or VM.
+Data, memory-mapped caches, and results persist in the mounted workspace.
+Use a fast local SSD or allocated scratch space for large caches.
+
 ## Set initial runtime variables
 
-The desktop defaults live in
+The shared desktop and web defaults live in
 [`frontend/src/pxrd_frontend/config/runtime_defaults.py`](frontend/src/pxrd_frontend/config/runtime_defaults.py).
 Edit its `INITIAL_MATCH_SETTINGS` and `INITIAL_DESKTOP_SETTINGS` to
 change the values shown when the app opens (worker count, scoring settings,
 reference filenames, perturbation, exclusion filters, plot axes, and output
-paths). `nproc = None` uses the backend's automatic CPU/SLURM default.
+paths). `nproc = None` uses the backend's automatic CPU affinity, container quota and SLURM default.
 For example, set `"nproc": 8` to start with eight worker processes.
 The headless backend's own default MatchConfig remains independent.
 
@@ -117,8 +204,8 @@ CSV may be left blank if chemistry lookup is not required.
 Relative paths entered into configuration or file fields are resolved
 against the repository root, regardless of the launch working directory.
 Set the optional `PXRD_PROJECT_ROOT` environment variable to use a different
-runtime/data root. In a frozen Windows build, paths are relative to the
-executable's directory. An installed wheel with no checkout or override
+runtime/data root. In a frozen build, paths are relative to the
+executable's directory (or the directory containing a macOS .app bundle). An installed wheel with no checkout or override
 uses the launch working directory. The memory-mapped cache defaults to
 a sibling of the selected NPZ; CSV/PNG results default to siblings of the
 experimental input. Specify other paths in Settings if desired.

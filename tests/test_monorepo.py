@@ -75,13 +75,13 @@ class ArchitectureTests(unittest.TestCase):
                 self.assertEqual(MatchConfig().cache_file, ROOT / "data/smallCukaCache.npz")
             with patch.dict(os.environ, {"PXRD_PROJECT_ROOT": tmp}):
                 cfg = MatchConfig(mmap_dir=Path("cache/custom"))
-                self.assertEqual(cfg.cache_file, Path(tmp) / "data/smallCukaCache.npz")
-                self.assertEqual(cfg.resolved_mmap_dir(), Path(tmp) / "cache/custom")
-                self.assertEqual(resolve_project_path(Path(tmp) / "absolute"), Path(tmp) / "absolute")
+                self.assertEqual(cfg.cache_file, Path(tmp).resolve() / "data/smallCukaCache.npz")
+                self.assertEqual(cfg.resolved_mmap_dir(), Path(tmp).resolve() / "cache/custom")
+                self.assertEqual(resolve_project_path(Path(tmp).resolve() / "absolute"), Path(tmp).resolve() / "absolute")
             with patch.dict(os.environ, {"PXRD_PROJECT_ROOT": ""}), \
                  patch.object(sys, "frozen", True, create=True), \
-                 patch.object(sys, "executable", str(Path(tmp) / "PXRD_Cache_Matcher.exe")):
-                self.assertEqual(project_root(), Path(tmp))
+                 patch.object(sys, "executable", str(Path(tmp).resolve() / "PXRD_Cache_Matcher.exe")):
+                self.assertEqual(project_root(), Path(tmp).resolve())
 
     def test_config_and_paths(self):
         cfg = MatchConfig(perturbation_enabled=True, perturbation_range=0.2, perturbation_count=3)
@@ -95,7 +95,7 @@ class ArchitectureTests(unittest.TestCase):
 class PipelineTests(unittest.TestCase):
     def test_matching_exports_and_spawn(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"PXRD_PROJECT_ROOT": tmp}):
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             create_fixture(root)
             cfg = MatchConfig(
                 nproc=1, ranges_per_process=2, top_n=3,

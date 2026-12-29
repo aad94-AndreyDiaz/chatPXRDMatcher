@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import heapq
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -52,7 +53,7 @@ from pxrd_backend.data.cache import mmap_paths
 from pxrd_backend.config.settings import MatchConfig
 
 
-@njit(inline="always")
+@njit(inline="always", cache=not getattr(sys, "frozen", False))
 def lower_bound_peak(values: np.ndarray, start: int, end: int, target: float) -> int:
     left, right = start, end
     while left < right:
@@ -64,7 +65,7 @@ def lower_bound_peak(values: np.ndarray, start: int, end: int, target: float) ->
     return left
 
 
-@njit(inline="always")
+@njit(inline="always", cache=not getattr(sys, "frozen", False))
 def intensity_match_quality(exp_intensity, sim_intensity, thr, near, floor, decay) -> float:
     if exp_intensity <= 0.0:
         return 0.0
@@ -78,7 +79,7 @@ def intensity_match_quality(exp_intensity, sim_intensity, thr, near, floor, deca
     return quality
 
 
-@njit
+@njit(cache=not getattr(sys, "frozen", False))
 def capped_subclass_weights(counts, max_share):
     """Weights proportional to experimental-peak count per stratum, but no
     stratum may exceed max(max_share, 1/active). Excess is water-filled onto
@@ -131,7 +132,7 @@ def capped_subclass_weights(counts, max_share):
     return weights
 
 
-@njit
+@njit(cache=not getattr(sys, "frozen", False))
 def score_subclass(
     exp_d, exp_intensity, exp_tol_minus, exp_tol_plus,
     flat_d, flat_intensity, peak_start, peak_end,
@@ -254,7 +255,7 @@ def score_subclass(
     return total
 
 
-@njit
+@njit(cache=not getattr(sys, "frozen", False))
 def score_range_keep_top_n_subclass(
     exp_d, exp_intensity, exp_tol_minus, exp_tol_plus,
     flat_d, flat_intensity, offsets, indices, position_start, position_end,
@@ -345,7 +346,8 @@ def initialize_worker(mmap_dir_str, exp_d, exp_i, exp_tol_minus, exp_tol_plus,
     WORKER_FLAT_I = np.load(paths["flat_i"], mmap_mode="r", allow_pickle=False)
     WORKER_OFFSETS = np.load(paths["offsets"], mmap_mode="r", allow_pickle=False)
 
-    WORKER_INDICES = np.ascontiguousarray(indices, dtype=np.int64)
+    WORKER_INDICES = (np.load(indices, mmap_mode="r", allow_pickle=False)
+                      if isinstance(indices, str) else np.ascontiguousarray(indices, dtype=np.int64))
 
     WORKER_EXP_D = np.ascontiguousarray(exp_d, dtype=np.float32)
     WORKER_EXP_I = np.ascontiguousarray(exp_i, dtype=np.float32)
@@ -421,6 +423,8 @@ def precompile_numba_functions(cfg: MatchConfig):
     dummy_flat_i = np.asarray([1.0], dtype=np.float32)
     dummy_offsets = np.asarray([0, 1], dtype=np.int64)
     dummy_indices = np.asarray([0], dtype=np.int64)
+    for array in (dummy_flat_d, dummy_flat_i, dummy_offsets, dummy_indices):
+        array.flags.writeable = False
     dummy_targets = np.full((1, 1), -1e9, dtype=np.float64)
     dummy_edges = np.linspace(0.5, 1.5, cfg.subclass_count + 1)
 

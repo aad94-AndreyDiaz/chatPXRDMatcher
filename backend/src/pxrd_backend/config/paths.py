@@ -17,7 +17,13 @@ def project_root() -> Path:
     if override:
         return Path(override).expanduser().resolve()
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        executable = Path(sys.executable).resolve()
+        # A macOS .app bundles the binary inside Contents/MacOS. Keep
+        # the reference data and user settings outside the app bundle.
+        for parent in executable.parents:
+            if parent.suffix.lower() == ".app":
+                return parent.parent
+        return executable.parent
     for parent in Path(__file__).resolve().parents:
         if (parent / ".pxrd-root").is_file():
             return parent

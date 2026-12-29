@@ -18,7 +18,7 @@ from pxrd_frontend.services.reference_search import ReferenceSearchMixin
 class RuntimeDefaultsTests(unittest.TestCase):
     def test_overrides_do_not_modify_source_defaults(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"PXRD_PROJECT_ROOT": tmp}):
-            path = Path(tmp) / "runtime_defaults.json"
+            path = Path(tmp).resolve() / "runtime_defaults.json"
             path.write_text(json.dumps({
                 "nproc": 3,
                 "wavelength": 0.1665,
@@ -31,9 +31,9 @@ class RuntimeDefaultsTests(unittest.TestCase):
             result = load_runtime_defaults()
             self.assertEqual(result.match.nproc, 3)
             self.assertEqual(result.match.wavelength, 0.1665)
-            self.assertEqual(result.match.cache_file, Path(tmp) / "data/renamed.npz")
+            self.assertEqual(result.match.cache_file, Path(tmp).resolve() / "data/renamed.npz")
             self.assertIsNone(result.match.composition_file)
-            self.assertEqual(result.match.mmap_dir, Path(tmp) / "cache")
+            self.assertEqual(result.match.mmap_dir, Path(tmp).resolve() / "cache")
             self.assertEqual(result.desktop["output_figure"], "result.png")
             self.assertEqual(result.desktop["y_axis_mode"], "intensity")
             self.assertEqual(result.warnings, ())
@@ -42,7 +42,7 @@ class RuntimeDefaultsTests(unittest.TestCase):
 
     def test_invalid_override_uses_defaults_and_reports_warning(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "runtime_defaults.json"
+            path = Path(tmp).resolve() / "runtime_defaults.json"
             path.write_text('{"nproc": -5}')
             result = load_runtime_defaults(path)
             self.assertGreater(result.match.nproc, 0)

@@ -16,3 +16,9 @@ where = ["src"]
 
 [project.gui-scripts]
 pxrd-matcher = "pxrd_frontend.app.launcher:main"
+
+[project.scripts]
+pxrd-web = "pxrd_frontend.web.server:main"
+
+[tool.setuptools.package-data]
+"pxrd_frontend.web" = ["assets/*.html", "assets/*.css", "assets/*.js"]

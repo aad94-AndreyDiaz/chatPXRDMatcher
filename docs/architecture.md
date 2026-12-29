@@ -62,8 +62,12 @@ The launcher calls `freeze_support()` before importing the GUI.
   browsed against the full cache without changing scoring.
 - Worker ranges index into the selected structure-index array, not
   directly into the cache when filtering is active.
-- Linux retains the existing fork worker context; Windows/macOS use spawn.
-  No build-time rewriting of the matching pipeline is necessary.
+- All platforms use spawn. This avoids forking active GUI/HTTP threads and
+  works in containers where the forkserver transport is restricted. Included
+  structure indices are stored in a temporary read-only memory map shared by
+  the workers instead of pickling a full copy per worker. The worker count
+  defaults to CPU affinity, cgroup quota and SLURM limits; CPU-bound Numba
+  matching remains native. Numba caches compiled kernels in source runs.
 - Each perturbation gets its own result tab and distinct export filename.
   Output formats and plotting controls remain the same.
 
@@ -80,7 +84,7 @@ The launcher calls `freeze_support()` before importing the GUI.
 
 ## Runtime presets and automatic reference discovery
 
-- `frontend/config/runtime_defaults.py` is the single desktop startup preset.
+- `frontend/config/runtime_defaults.py` is the shared desktop/browser startup preset.
   It creates the initial MatchConfig and display settings. The optional
   root-level `runtime_defaults.json` is a data-only override (no dynamic
   Python execution or rebuilding).
@@ -92,4 +96,27 @@ The launcher calls `freeze_support()` before importing the GUI.
   thread and receives results via the application's existing message queue.
   A manually edited field is not overwritten by a stale background result.
 - The backend does not access Downloads automatically when running headless;
-  only the desktop interface requests discovery.
+  only the desktop and local-browser interfaces request discovery.
+
+## Local web runtime
+
+```text
+Browser (client-rendered HTML/CSS/JS)
+   -> loopback HTTP API + local session token
+      -> frontend.web.session (background matching thread)
+         -> existing backend.matching.pipeline
+      <- status, paginated matches, plotting traces
+   -> browser canvas and match tables
+   -> local server saves PNG via Matplotlib Agg and CSV via reporting.matchlist
+```
+
+There is no second scoring implementation and no remote compute service.
+The loopback API restricts Host and Origin, requires a token for API calls,
+and does not enable CORS. It intentionally assumes one local user.
+Docker runs the same service with a container-internal listener and
+a host-loopback port mapping; Apptainer and native Python use loopback
+directly. Neither container needs a display server; both require writable
+mounted data/output paths. Cross-platform builds use native dependencies and
+are packaged per OS and architecture. Scientific speed depends on the
+available CPU allocation, RAM and disk; benchmark the full research cache
+before drawing conclusions about platform-specific throughput.

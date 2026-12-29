@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="pxrd-token" content="__LOCAL_TOKEN__">
+<title>PXRD Cache Matcher</title><link rel="stylesheet" href="/styles.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="brand"><span class="mark">⌁</span><div><h1>PXRD Cache Matcher</h1><p>Local diffraction analysis</p></div></div><span class="local"><i></i> Local CPU · no cloud processing</span></header>
+<main>
+<section class="inputbar"><label for="experimental_file">Experimental pattern</label><div class="pathrow"><input id="experimental_file" placeholder="Path to .xy, .dat or .csv"><button data-browse="experimental_file" data-kind="experimental">Browse</button><button id="run" class="primary">Run matching <span>▶</span></button></div><div class="progressrow"><progress id="progress" value="0" max="100"></progress><span id="status">Ready</span></div></section>
+<nav aria-label="Main views"><button data-tab="settings" class="active">Settings</button><button data-tab="results">Results / Plot</button><button data-tab="log">Log</button><button data-tab="help">Help</button></nav>
+<div id="message" role="status" aria-live="polite"></div>
+<section id="settings" class="panel"><div class="sectionheading"><h2>Matching settings</h2><button id="reset">Restore initial values</button></div><div id="fields"></div></section>
+<section id="results" class="panel" hidden><div class="sectionheading"><h2>Matching results</h2><span id="run-summary"></span></div><div class="results-tools"><label>Perturbation run<select id="runs"></select></label><label>Results<select id="kind"><option value="top">Top matches</option><option value="target">Target composition</option><option value="guess">Compositional guess</option></select></label><label>X axis<select id="xaxis"><option value="2theta">2θ</option><option value="d">d-spacing</option></select></label><label>Y axis<select id="yaxis"><option value="sqrt">√Intensity</option><option value="intensity">Intensity</option></select></label></div><div class="results-tools"><input id="target-search" placeholder="Composition across runs"><button id="search">Search composition</button><button id="save-csv">Save CSV</button><button id="save-figure">Save figure</button></div><p id="search-summary"></p><div id="search-hits"></div><div class="table-wrap"><table><thead><tr><th>Rank</th><th>Structure</th><th>Composition</th><th>Score</th><th>Percentile</th></tr></thead><tbody id="rows"></tbody></table></div><div class="pager"><button id="previous">Previous</button><span id="page">No results</span><button id="next">Next</button></div><div class="chart-box"><div id="plot-title">Select a result to compare patterns</div><canvas id="plot" width="1100" height="520" aria-label="Experimental and simulated diffraction patterns"></canvas></div></section>
+<section id="log" class="panel" hidden><h2>Processing log</h2><pre id="logs">No matching run yet.</pre></section>
+<section id="help" class="panel" hidden><h2>Using the local web application</h2><p>Choose your experimental pattern and reference cache. The reference-file arrow searches the configured path, data folder, and recent Downloads. Use Browse to select files accessible to the local Python process.</p><p>Matching uses the same native Numba kernels, memory-mapped cache, and multiprocessing engine as the desktop GUI. Select a result to compare peaks, change either plotting axis, and save CSV or PNG reports.</p><p>Changes in Settings apply to the next run. When perturbations are enabled, each shift has its own results and automatically named export files. A blank composition CSV disables chemistry lookup.</p><p>All computations and reference files remain in the current machine or container. If using a container, mount the directories containing your data.</p></section>
+</main>
+<dialog id="file-dialog"><div class="sectionheading"><h2>Select local file</h2><button id="close-dialog">Close</button></div><div class="pathrow"><input id="directory"><button id="open-directory">Go</button><button id="parent">↑ Parent</button><button id="home">Home</button><button id="root">Project</button></div><div id="directory-entries"></div></dialog>
+</body></html>

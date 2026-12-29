@@ -10,7 +10,7 @@ worker-pool scoring together into one run, exactly as before.
 from __future__ import annotations
 
 import gc
-import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from multiprocessing import get_context
@@ -36,6 +36,7 @@ from pxrd_backend.chemistry.composition import (
 )
 from pxrd_backend.config.settings import MatchConfig
 from pxrd_backend.config.paths import resolve_project_path
+from pxrd_backend.config.platform import worker_start_method
 from pxrd_backend.chemistry.elements import composition_has_excluded_element, parse_excluded_elements
 from pxrd_backend.data.experimental import compute_experimental_d_windows, load_and_normalize_experimental
 from pxrd_backend.matching.scoring import (
@@ -302,46 +303,52 @@ def run_matching_pipeline(
     scoring_start = time.time()
     log("Starting worker pool (subclass method)...")
 
-    context = get_context("fork" if sys.platform.startswith("linux") and not getattr(sys, "frozen", False) else "spawn")
+    context = get_context(worker_start_method())
+    log(f"Worker start method: {context.get_start_method()}")
     worker_results = []
     mmap_dir_str = str(cfg.resolved_mmap_dir())
 
-    with context.Pool(
-        processes=cfg.nproc,
-        initializer=initialize_worker,
-        initargs=(
-            mmap_dir_str,
-            s_exp_d,
-            s_exp_i,
-            s_tol_minus,
-            s_tol_plus,
-            target_scores,
-            subclass_edges,
-            included_indices,
-            cfg.intensity_match_threshold,
-            cfg.intensity_quality_near,
-            cfg.intensity_quality_floor,
-            cfg.intensity_quality_decay,
-            cfg.missing_peak_penalty,
-            cfg.top_n,
-            guard,
-        ),
-        maxtasksperchild=8,
-    ) as pool:
-        completed = 0
-        for result in pool.imap_unordered(
-            process_structure_range,
-            structure_ranges,
-            chunksize=1,
-        ):
-            worker_results.append(result)
-            completed += 1
-            log(
-                f"Range {completed:,}/{len(structure_ranges):,} | "
-                f"structures {result['start']:,}:{result['end']:,} | "
-                f"PID {result['pid']} | {result['elapsed']:,.2f} sec"
-            )
-            progress_cb(completed, len(structure_ranges))
+    # Pass a small pathname rather than copying millions of structure indices
+    # into every spawned worker. Each child maps the same read-only array.
+    with tempfile.TemporaryDirectory(prefix="pxrd-indices-") as directory:
+        indices_path = Path(directory) / "indices.npy"
+        np.save(indices_path, included_indices, allow_pickle=False)
+        with context.Pool(
+            processes=min(cfg.nproc, len(structure_ranges)),
+            initializer=initialize_worker,
+            initargs=(
+                mmap_dir_str,
+                s_exp_d,
+                s_exp_i,
+                s_tol_minus,
+                s_tol_plus,
+                target_scores,
+                subclass_edges,
+                str(indices_path),
+                cfg.intensity_match_threshold,
+                cfg.intensity_quality_near,
+                cfg.intensity_quality_floor,
+                cfg.intensity_quality_decay,
+                cfg.missing_peak_penalty,
+                cfg.top_n,
+                guard,
+            ),
+            maxtasksperchild=8,
+        ) as pool:
+            completed = 0
+            for result in pool.imap_unordered(
+                process_structure_range,
+                structure_ranges,
+                chunksize=1,
+            ):
+                worker_results.append(result)
+                completed += 1
+                log(
+                    f"Range {completed:,}/{len(structure_ranges):,} | "
+                    f"structures {result['start']:,}:{result['end']:,} | "
+                    f"PID {result['pid']} | {result['elapsed']:,.2f} sec"
+                )
+                progress_cb(completed, len(structure_ranges))
 
     scoring_elapsed = time.time() - scoring_start
 

@@ -14,6 +14,7 @@ below.
 
 from __future__ import annotations
 
+from dataclasses import replace
 import queue
 import threading
 import traceback
@@ -254,7 +255,7 @@ class PXRDMatcherApp(SettingsMixin, ResultsMixin, ExportMixin, HelpMixin, Refere
                     )
 
                 result = run_matching_pipeline(
-                    cfg,
+                    cfg if run_number == 1 else replace(cfg, rebuild_mmap_cache=False),
                     exp_path,
                     log,
                     progress_cb,
@@ -350,7 +351,9 @@ class PXRDMatcherApp(SettingsMixin, ResultsMixin, ExportMixin, HelpMixin, Refere
 
     def _clear_run_views(self):
         for tab_id in self.run_notebook.tabs():
+            widget = self.run_notebook.nametowidget(tab_id)
             self.run_notebook.forget(tab_id)
+            widget.destroy()
 
         self.run_views.clear()
         self.result = None

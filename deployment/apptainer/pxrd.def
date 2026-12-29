@@ -1,0 +1,21 @@
+Bootstrap: docker
+From: python:3.12-slim
+
+%files
+    backend /opt/pxrd/backend
+    frontend /opt/pxrd/frontend
+
+%post
+    cd /opt/pxrd
+    python -m pip install --no-cache-dir --disable-pip-version-check ./backend ./frontend
+    mkdir -p /workspace
+
+%environment
+    export PXRD_PROJECT_ROOT=/workspace
+    export PYTHONUNBUFFERED=1
+
+%runscript
+    exec pxrd-web --no-browser "$@"
+
+%test
+    python -c 'import numpy, numba; from pxrd_backend.matching.pipeline import run_matching_pipeline; from pxrd_frontend.web.server import LocalHTTPServer'

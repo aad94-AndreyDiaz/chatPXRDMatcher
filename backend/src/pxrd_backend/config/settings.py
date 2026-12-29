@@ -9,9 +9,7 @@ live from the GUI's Settings tab.
 
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass
-from multiprocessing import cpu_count
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -19,6 +17,7 @@ import numpy as np
 
 from pxrd_backend.chemistry.elements import DEFAULT_EXCLUDED_ELEMENTS
 from pxrd_backend.config.paths import resolve_project_path
+from pxrd_backend.config.platform import available_cpu_count
 
 
 @dataclass
@@ -77,9 +76,7 @@ class MatchConfig:
     mmap_dir: Optional[Path] = None  # derived from cache_file if left None
 
     # Parallelism / performance
-    nproc: int = min(
-        int(os.environ.get("SLURM_CPUS_PER_TASK", cpu_count())), cpu_count()
-    )
+    nproc: int = field(default_factory=available_cpu_count)
     ranges_per_process: int = 4
     extraction_buffer_size: int = 16 * 1024 * 1024
     rebuild_mmap_cache: bool = False
