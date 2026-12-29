@@ -3,7 +3,12 @@ function renderDiffraction(canvas: HTMLCanvasElement, trace: DiffractionTrace): 
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const w = Math.max(300, canvas.clientWidth || 1100);
-  const h = w < 650 ? 398 : 480;
+  const preferredHeight = w < 650 ? 330 : 350;
+  // Keep the ranked table usable beneath the plot in the desktop split pane.
+  const paneHeight = document.getElementById("results-content")?.clientHeight ?? 0;
+  const h = window.matchMedia("(min-width: 1001px)").matches && paneHeight
+    ? Math.min(preferredHeight, Math.max(270, paneHeight - 315))
+    : preferredHeight;
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);

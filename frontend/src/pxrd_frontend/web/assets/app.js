@@ -114,7 +114,12 @@ function renderDiffraction(canvas, trace) {
     if (!ctx)
         return;
     const w = Math.max(300, canvas.clientWidth || 1100);
-    const h = w < 650 ? 398 : 480;
+    const preferredHeight = w < 650 ? 330 : 350;
+    // Keep the ranked table usable beneath the plot in the desktop split pane.
+    const paneHeight = document.getElementById("results-content")?.clientHeight ?? 0;
+    const h = window.matchMedia("(min-width: 1001px)").matches && paneHeight
+        ? Math.min(preferredHeight, Math.max(270, paneHeight - 315))
+        : preferredHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -251,7 +256,7 @@ function directoryMessage(text) {
 }
 function showError(error) { message(errorMessage(error)); }
 let initial;
-let activeTab = "settings";
+let activeTab = "analysis-workspace";
 let offset = 0;
 let selected = null;
 let selectedName = "";
@@ -264,6 +269,8 @@ let fileTarget = "";
 let fileKind = "cache";
 let directoryData;
 let startInFlight = false;
+let stopInFlight = false;
+let currentRunGeneration = -1;
 let experimentalUploadInFlight = false;
 let pollInFlight;
 let rowsRequest = 0;
@@ -286,15 +293,17 @@ function tab(name) {
     for (const panel of document.querySelectorAll(".panel")) {
         panel.hidden = panel.id !== name;
     }
-    if (name === "results")
+    if (name === "analysis-workspace") {
         draw(displayed);
+        updateGroupHighlight();
+    }
 }
 for (const button of document.querySelectorAll("[data-tab]")) {
-    button.onclick = () => tab(button.dataset.tab ?? "settings");
+    button.onclick = () => tab(button.dataset.tab ?? "analysis-workspace");
 }
 byId("home-link").onclick = event => {
     event.preventDefault();
-    tab("settings");
+    tab("analysis-workspace");
     window.scrollTo({ top: 0, behavior: "auto" });
 };
 function highlightGroup(id) {
@@ -308,17 +317,21 @@ function highlightGroup(id) {
     }
 }
 function updateGroupHighlight() {
-    if (activeTab !== "settings")
+    if (activeTab !== "analysis-workspace")
         return;
+    const fields = byId("fields");
+    const boundary = getComputedStyle(fields).overflowY === "auto"
+        ? fields.getBoundingClientRect().top + 20 : 145;
     let current = fieldGroups[0].id;
     for (const group of fieldGroups) {
         const node = document.getElementById(group.id);
-        if (node && node.getBoundingClientRect().top <= 145)
+        if (node && node.getBoundingClientRect().top <= boundary)
             current = group.id;
     }
     highlightGroup(current);
 }
 window.addEventListener("scroll", updateGroupHighlight, { passive: true });
+byId("fields").addEventListener("scroll", updateGroupHighlight, { passive: true });
 function makeFields() {
     fieldsVersion += 1;
     const fields = byId("fields"), sectionNav = byId("section-nav");
@@ -342,7 +355,13 @@ function makeFields() {
         anchor.onclick = event => {
             event.preventDefault();
             highlightGroup(group.id);
-            section.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+            const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+            if (getComputedStyle(fields).overflowY === "auto") {
+                fields.scrollTo({ top: fields.scrollTop + section.getBoundingClientRect().top - fields.getBoundingClientRect().top - 10, behavior });
+            }
+            else {
+                section.scrollIntoView({ block: "start", behavior });
+            }
         };
         groupLinks.set(group.id, anchor);
         sectionNav.append(anchor);
@@ -409,6 +428,7 @@ function makeFields() {
             grid.append(wrapper);
         }
     }
+    fields.scrollTop = 0;
     highlightGroup(fieldGroups[0].id);
     input("experimental_file").value = initial.desktop.experimental_file;
     select("xaxis").value = initial.desktop.x_axis_mode;
@@ -579,7 +599,7 @@ input("experimental-picker").onchange = async () => {
         btn("browse-experimental").disabled = false;
         btn("reset").disabled = false;
         input("experimental_file").disabled = false;
-        btn("run").disabled = startInFlight || isMatching();
+        updateRunControls();
     }
 };
 btn("reset").onclick = () => {
@@ -589,17 +609,39 @@ btn("reset").onclick = () => {
         void selectRow(selected, selectedName).catch(showError);
 };
 btn("run").onclick = async () => {
-    if (startInFlight || experimentalUploadInFlight || isMatching())
+    if (startInFlight || stopInFlight || experimentalUploadInFlight || isMatching())
         return;
     message("");
     startInFlight = true;
-    btn("run").disabled = true;
+    updateRunControls();
     try {
-        const started = await api("start", collect());
-        runState = started.state;
-        selected = null;
-        displayed = null;
-        tab("results");
+        await api("start", collect());
+        if (pollInFlight)
+            await pollInFlight;
+        tab("analysis-workspace");
+        // Polling owns generation changes and clears old plots/results. Do not
+        // overwrite a newer poll with a potentially stale start response.
+        await poll();
+    }
+    catch (error) {
+        showError(error);
+    }
+    finally {
+        startInFlight = false;
+        updateRunControls();
+    }
+};
+btn("stop").onclick = async () => {
+    if (stopInFlight || runState !== "running")
+        return;
+    stopInFlight = true;
+    updateRunControls();
+    try {
+        if (pollInFlight)
+            await pollInFlight;
+        if (runState === "running") {
+            await api("stop", { generation: currentRunGeneration });
+        }
         if (pollInFlight)
             await pollInFlight;
         await poll();
@@ -608,15 +650,15 @@ btn("run").onclick = async () => {
         showError(error);
     }
     finally {
-        startInFlight = false;
-        btn("run").disabled = experimentalUploadInFlight || isMatching();
+        stopInFlight = false;
+        updateRunControls();
     }
 };
 function draw(trace) {
     const canvas = byId("plot");
     canvas.hidden = !trace;
     byId("empty-plot").hidden = Boolean(trace);
-    if (trace && activeTab === "results")
+    if (trace && activeTab === "analysis-workspace")
         renderDiffraction(canvas, trace);
 }
 function clearPlot() {
@@ -647,7 +689,11 @@ function setEmptyResults(text, detail) {
     empty.hidden = false;
     byId("rows").replaceChildren();
 }
-function isMatching() { return runState === "running"; }
+function isMatching() { return runState === "running" || runState === "stopping"; }
+function updateRunControls() {
+    btn("run").disabled = startInFlight || stopInFlight || experimentalUploadInFlight || isMatching();
+    btn("stop").disabled = startInFlight || stopInFlight || runState !== "running";
+}
 function poll() {
     if (pollInFlight)
         return pollInFlight;
@@ -656,10 +702,14 @@ function poll() {
 }
 async function updateStatus() {
     const status = await api("status");
-    btn("run").disabled = startInFlight || experimentalUploadInFlight || status.state === "running";
+    const previousState = runState;
+    runState = status.state;
+    currentRunGeneration = status.generation;
+    updateRunControls();
     byId("status").textContent = status.state === "running"
         ? `Run ${status.progress[0]}/${status.progress[1]} · ${status.progress[2]}/${status.progress[3]}`
-        : status.state === "done" ? "Complete" : status.state === "error" ? "Failed" : "Ready";
+        : status.state === "stopping" ? "Stopping…" : status.state === "stopped" ? "Stopped"
+            : status.state === "done" ? "Complete" : status.state === "error" ? "Failed" : "Ready";
     byId("run-dot").dataset.state = status.state;
     const [run, total, done, steps] = status.progress;
     const percent = Math.min(100, Math.max(0, status.state === "done" ? 100 : total ? 100 * ((run - 1) + (steps ? done / steps : 0)) / total : 0));
@@ -669,12 +719,12 @@ async function updateStatus() {
     const text = status.logs.join("\n") || "No matching run yet.";
     if (logs.textContent !== text)
         logs.textContent = text;
-    if (status.error && runState !== status.state)
+    if (status.error && previousState !== status.state)
         message(status.error);
-    runState = status.state;
     activeRuns = status.runs;
     const reset = status.generation !== generation;
-    if (reset || runCount !== status.runs.length) {
+    if (reset || runCount !== status.runs.length ||
+        (!status.runs.length && previousState !== status.state)) {
         const previous = select("runs").value;
         generation = status.generation;
         runCount = status.runs.length;
@@ -704,7 +754,9 @@ async function updateStatus() {
         if (status.runs.length)
             await showRows(!reset && selected !== null);
         else {
-            setEmptyResults(status.state === "running" ? "Matching in progress" : "No matching results yet", status.state === "running" ? "Candidate structures appear when a run completes." : "Choose an experimental pattern and run matching to populate the table.");
+            const busy = status.state === "running" || status.state === "stopping";
+            setEmptyResults(busy ? "Matching in progress" : status.state === "stopped" ? "Run stopped" : "No matching results yet", busy ? "Candidate structures appear when a run completes." : status.state === "stopped"
+                ? "Select an experimental pattern and start a new run." : "Choose an experimental pattern and run matching to populate the table.");
             byId("page").textContent = "No results";
             btn("previous").disabled = true;
             btn("next").disabled = true;
@@ -713,8 +765,10 @@ async function updateStatus() {
     }
     const r = status.runs[Number(select("runs").value)];
     byId("run-summary").textContent = r
-        ? `${r.structures.toLocaleString()} / ${r.total_structures.toLocaleString()} structures · ${r.seconds.toFixed(2)} s`
-        : status.state === "running" ? "The local engine is matching structures." : "Run a match to explore candidate structures.";
+        ? `${r.structures.toLocaleString()} / ${r.total_structures.toLocaleString()} structures · ${r.seconds.toFixed(2)} s${status.state === "stopped" ? " · Batch stopped" : ""}`
+        : status.state === "stopping" ? "Waiting for the engine to release resources."
+            : status.state === "stopped" ? "Matching stopped. Ready for a new run."
+                : status.state === "running" ? "The local engine is matching structures." : "Run a match to explore candidate structures.";
 }
 async function showRows(keep = false) {
     if (!select("runs").options.length)
@@ -804,7 +858,7 @@ select("xaxis").onchange = select("yaxis").onchange = () => {
         void selectRow(selected, selectedName).catch(showError);
 };
 window.addEventListener("resize", () => {
-    if (displayed && activeTab === "results")
+    if (displayed && activeTab === "analysis-workspace")
         draw(displayed);
 });
 async function searchComposition() {

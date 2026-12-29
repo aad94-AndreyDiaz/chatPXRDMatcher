@@ -16,7 +16,7 @@ from pxrd_backend.config.paths import resolve_project_path
 from pxrd_backend.config.settings import MatchConfig, perturbation_shifts, validate_config
 from pxrd_backend.data.cache import get_pattern_for_structure, to_intensity_scale
 from pxrd_backend.data.discovery import ReferenceRequest, find_reference_files
-from pxrd_backend.matching.pipeline import run_matching_pipeline
+from pxrd_backend.matching.pipeline import MatchingCancelled, run_matching_pipeline
 from pxrd_backend.reporting.matchlist import write_matchlist_csv
 from pxrd_frontend.config.runtime_defaults import (
     INITIAL_MATCH_SETTINGS, INITIAL_DESKTOP_SETTINGS, load_runtime_defaults, _validate_override,
@@ -95,6 +95,7 @@ class LocalSession:
         self.error = ""
         self.progress = [0, 0, 0, 0]
         self.generation = 0
+        self.cancel_event = threading.Event()
         self.desktop = dict(self.defaults.desktop)
 
     def initial(self):
@@ -152,7 +153,7 @@ class LocalSession:
             raise ValueError("Could not find data folder. Find or enter the reference path.")
         shifts = perturbation_shifts(cfg)
         with self.lock:
-            if self.state == "running":
+            if self.state in {"running", "stopping"}:
                 raise ValueError("A matching run is already in progress")
             self.results.clear()
             self.logs.clear()
@@ -161,16 +162,33 @@ class LocalSession:
             self.progress = [1, len(shifts), 0, 1]
             self.desktop = desktop
             self.generation += 1
-        threading.Thread(target=self._run, args=(cfg, exp, shifts, desktop), daemon=False).start()
+            self.cancel_event = threading.Event()
+            cancel_event = self.cancel_event
+        threading.Thread(target=self._run, args=(cfg, exp, shifts, desktop, cancel_event), daemon=False).start()
         return self.status()
+
+    def stop(self, payload):
+        with self.lock:
+            if payload.get("generation") != self.generation:
+                raise ValueError("The matching run has changed; refresh its status.")
+            if self.state == "running":
+                self.state = "stopping"
+                self.cancel_event.set()
+                self.logs.append("Stop requested; releasing matching resources…")
+            return self.status()
 
     def _log(self, text):
         with self.lock:
             self.logs.append(str(text))
 
-    def _run(self, cfg, exp, shifts, desktop):
+    def _run(self, cfg, exp, shifts, desktop, cancel_event):
+        def check():
+            if cancel_event.is_set():
+                raise MatchingCancelled()
+
         try:
             for i, shift in enumerate(shifts):
+                check()
                 # Extract/rebuild once per batch; Windows cannot delete a file
                 # still mapped by an earlier perturbation result.
                 active_cfg = cfg if i == 0 else replace(cfg, rebuild_mmap_cache=False)
@@ -179,8 +197,12 @@ class LocalSession:
                 def progress(done, total):
                     with self.lock:
                         self.progress = [i + 1, len(shifts), int(done), int(total)]
-                result = run_matching_pipeline(active_cfg, exp, self._log, progress, float(shift))
+                result = run_matching_pipeline(active_cfg, exp, self._log, progress, float(shift),
+                                               cancel_check=check)
                 with self.export_lock:
+                    check()
+                    # Once export has started, let the complete result finish writing.
+                    # Stop never publishes half-scored results or interrupts file writes.
                     try:
                         path = output_path(result, desktop["output_matchlist"], "csv")
                         write_matchlist_csv(exp, result, path)
@@ -194,7 +216,12 @@ class LocalSession:
                 with self.lock:
                     self.results.append(result)
             with self.lock:
+                check()
                 self.state = "done"
+        except MatchingCancelled:
+            with self.lock:
+                self.state = "stopped"
+                self.logs.append(f"Matching stopped. {len(self.results)} completed run(s) retained.")
         except Exception as exc:
             with self.lock:
                 self.error = str(exc)

@@ -148,6 +148,17 @@ The optional `--port 8766` changes the port; `--no-browser` skips opening
 the browser. After installation, `pxrd-web` is another entry point.
 Tk and a windowing system are not required for the web interface.
 
+The Workspace displays diffraction plots and ranked results on the left,
+with independently scrollable matching settings on the right (stacked on
+narrow screens). Activity log, Sources & acknowledgements, and Help have
+their own tabs. Sources & acknowledgements contains placeholders for the
+bibliography, database provenance, and funding.
+**Stop** cancels the current matching batch and prevents another run until
+the engine has released its resources. Finished perturbation runs and
+their exports are retained; the interrupted run is not reported as complete.
+An individual native compilation or file export may finish before Stop takes
+effect. The scientific scoring and matching settings are unchanged.
+
 HTML and CSS provide the light research-database interface. The structured
 TypeScript frontend is compiled to JavaScript and renders controls, result
 tables and diffraction plots directly in your browser. A private local Python service runs the original Numba and

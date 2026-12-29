@@ -37,7 +37,7 @@ interface MatchingRun {
   guess: number;
   target: number;
 }
-type RunState = "idle" | "running" | "done" | "error";
+type RunState = "idle" | "running" | "stopping" | "stopped" | "done" | "error";
 interface MatchingStatus {
   state: RunState;
   error: string;

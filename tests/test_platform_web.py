@@ -136,12 +136,48 @@ class WebTests(unittest.TestCase):
                     self.assertEqual(Path(found["composition_file"]["path"]), root / "data/cif_composition_list.csv")
                     imported = request("/api/experimental?filename=experiment.xy",
                                        (root / "data/experiment.xy").read_bytes())
-                    request("/api/start", {"match": {"nproc": 1, "ranges_per_process": 2, "top_n": 3,
-                            "excluded_elements": "C", "target_composition_known": True,
-                            "target_composition": "C", "compositional_guess_enabled": True,
-                            "compositional_guess_composition": "Cu2O2"},
-                            "desktop": {"experimental_file": imported["path"],
-                            "output_figure": "results/comparison.png", "output_matchlist": "results/matches.csv"}})
+                    payload = {"match": {"nproc": 1, "ranges_per_process": 2, "top_n": 3,
+                               "excluded_elements": "C", "target_composition_known": True,
+                               "target_composition": "C", "compositional_guess_enabled": True,
+                               "compositional_guess_composition": "Cu2O2"},
+                               "desktop": {"experimental_file": imported["path"],
+                               "output_figure": "results/comparison.png", "output_matchlist": "results/matches.csv"}}
+                    entered = threading.Event()
+                    allow_cleanup = threading.Event()
+
+                    def waiting_pipeline(*args, cancel_check, **kwargs):
+                        entered.set()
+                        if not allow_cleanup.wait(timeout=10):
+                            raise RuntimeError("Cancellation test timed out")
+                        cancel_check()
+                        raise AssertionError("The cancellation callback did not raise")
+
+                    with patch("pxrd_frontend.web.session.run_matching_pipeline", side_effect=waiting_pipeline):
+                        started = request("/api/start", payload)
+                        self.assertTrue(entered.wait(timeout=5))
+                        run_generation = started["generation"]
+                        try:
+                            request("/api/stop", {"generation": run_generation}, authenticated=False, expected=403)
+                            request("/api/stop", {"generation": run_generation - 1}, expected=400)
+                            self.assertEqual(request("/api/stop", {"generation": run_generation})["state"], "stopping")
+                            request("/api/start", payload, expected=400)
+                            self.assertEqual(request("/api/stop", {"generation": run_generation})["state"], "stopping")
+                        finally:
+                            allow_cleanup.set()
+                        deadline = time.monotonic() + 10
+                        while time.monotonic() < deadline:
+                            stopped = request("/api/status")
+                            if stopped["state"] == "stopped":
+                                break
+                            time.sleep(0.05)
+                        self.assertEqual(stopped["state"], "stopped", stopped)
+                        self.assertEqual(stopped["runs"], [])
+                        self.assertEqual(stopped["error"], "")
+                        self.assertFalse((root / "results/matches.csv").exists())
+                    # A stopped batch must not poison subsequent matching runs.
+                    restarted = request("/api/start", payload)
+                    self.assertGreater(restarted["generation"], run_generation)
+                    request("/api/stop", {"generation": run_generation}, expected=400)
                     deadline = time.monotonic() + 90
                     while time.monotonic() < deadline:
                         status = request("/api/status")

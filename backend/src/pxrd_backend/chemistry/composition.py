@@ -187,7 +187,7 @@ def generate_lookup_keys(name: str) -> list[str]:
     return keys
 
 
-def load_composition_lookup(composition_file: Path | None, log) -> dict[str, str]:
+def load_composition_lookup(composition_file: Path | None, log, cancel_check=None) -> dict[str, str]:
     if not composition_file or not Path(composition_file).exists():
         log(f"Composition file not found (skipping compositions): {composition_file}")
         return {}
@@ -219,7 +219,9 @@ def load_composition_lookup(composition_file: Path | None, log) -> dict[str, str
             )
             return {}
 
-        for row in reader:
+        for index, row in enumerate(reader):
+            if cancel_check is not None and index % 512 == 0:
+                cancel_check()
             filename = normalize_filename(row[filename_column])
             composition = row["reduced_composition"].strip()
 
@@ -262,7 +264,7 @@ def get_composition(cached_name: str, composition_lookup: dict[str, str]) -> str
 
 
 def find_structures_by_composition(
-    names, composition_lookup, target_composition
+    names, composition_lookup, target_composition, cancel_check=None
 ) -> list[int]:
     """
     Find every cached structure whose composition matches
@@ -284,6 +286,8 @@ def find_structures_by_composition(
     matches = []
 
     for index in range(names.size):
+        if cancel_check is not None and index % 512 == 0:
+            cancel_check()
         full_name = str(names[index]).strip()
 
         composition = get_composition(full_name, composition_lookup)
@@ -367,6 +371,7 @@ def find_structures_by_reduced_composition(
     names,
     composition_lookup: dict[str, str],
     guess_composition: str,
+    cancel_check=None,
 ) -> list[int]:
     """
     Compositional Guess bucket: every cached structure whose
@@ -381,6 +386,8 @@ def find_structures_by_reduced_composition(
     matches = []
 
     for index in range(names.size):
+        if cancel_check is not None and index % 512 == 0:
+            cancel_check()
         full_name = str(names[index]).strip()
 
         composition = get_composition(full_name, composition_lookup)
@@ -397,6 +404,7 @@ def find_structures_by_reduced_composition(
 def build_structure_composition_index(
     names,
     composition_lookup: dict[str, str],
+    cancel_check=None,
 ) -> list[str]:
     """
     Resolve every cached structure's composition once, in cache
@@ -404,12 +412,18 @@ def build_structure_composition_index(
     composition lookup only happens once per run rather than once
     per filter check.
     """
-    return [get_composition(str(name).strip(), composition_lookup) for name in names]
+    resolved = []
+    for index, name in enumerate(names):
+        if cancel_check is not None and index % 512 == 0:
+            cancel_check()
+        resolved.append(get_composition(str(name).strip(), composition_lookup))
+    return resolved
 
 
 def filter_excluded_structures(
     compositions: list[str],
     excluded_elements: set[str],
+    cancel_check=None,
 ) -> np.ndarray:
     """
     Return the int64 array of structure indices (positions into
@@ -423,9 +437,10 @@ def filter_excluded_structures(
     if not excluded_elements:
         return np.arange(len(compositions), dtype=np.int64)
 
-    kept = [
-        index
-        for index, composition in enumerate(compositions)
-        if not composition_has_excluded_element(composition, excluded_elements)
-    ]
+    kept = []
+    for index, composition in enumerate(compositions):
+        if cancel_check is not None and index % 512 == 0:
+            cancel_check()
+        if not composition_has_excluded_element(composition, excluded_elements):
+            kept.append(index)
     return np.asarray(kept, dtype=np.int64)

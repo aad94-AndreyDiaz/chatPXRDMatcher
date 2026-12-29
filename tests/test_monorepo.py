@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import contextmanager
-from multiprocessing import get_context
+from multiprocessing import active_children, get_context
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,9 +17,9 @@ import numpy as np
 from pxrd_backend.chemistry.composition import normalize_filename
 from pxrd_backend.config.paths import project_root, resolve_project_path
 from pxrd_backend.config.settings import MatchConfig, perturbation_shifts, validate_config
-from pxrd_backend.data.cache import get_pattern_for_structure, mmap_cache_is_valid
+from pxrd_backend.data.cache import extract_cache_members_streaming, get_pattern_for_structure, mmap_cache_is_valid
 from pxrd_backend.data.experimental import theta_to_d
-from pxrd_backend.matching.pipeline import run_matching_pipeline
+from pxrd_backend.matching.pipeline import MatchingCancelled, run_matching_pipeline
 from pxrd_backend.reporting.matchlist import write_matchlist_csv
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,6 +93,51 @@ class ArchitectureTests(unittest.TestCase):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_cancellation_during_extraction_preserves_previous_cache(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"PXRD_PROJECT_ROOT": tmp}):
+            root = Path(tmp).resolve()
+            create_fixture(root)
+            cfg = MatchConfig(nproc=1)
+            extract_cache_members_streaming(cfg, lambda _: None)
+            mmap_dir = cfg.resolved_mmap_dir()
+            before = {p.name: p.read_bytes() for p in mmap_dir.iterdir()}
+            cfg.rebuild_mmap_cache = True
+            cfg.extraction_buffer_size = 8
+            checks = 0
+
+            def check():
+                nonlocal checks
+                checks += 1
+                if checks == 5:
+                    raise MatchingCancelled()
+
+            with self.assertRaises(MatchingCancelled):
+                extract_cache_members_streaming(cfg, lambda _: None, check)
+            self.assertEqual({p.name: p.read_bytes() for p in mmap_dir.iterdir()}, before)
+            self.assertTrue(mmap_cache_is_valid(mmap_dir, cfg.wavelength))
+            self.assertEqual(list(mmap_dir.parent.glob(mmap_dir.name + ".building_*")), [])
+
+    def test_cancellation_releases_spawned_matching_workers(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"PXRD_PROJECT_ROOT": tmp}):
+            create_fixture(Path(tmp).resolve())
+            cfg = MatchConfig(nproc=1, ranges_per_process=2, excluded_elements="C")
+            baseline = {child.pid for child in active_children()}
+            observed = []
+
+            def check():
+                workers = [child.pid for child in active_children() if child.pid not in baseline]
+                if workers:
+                    observed.extend(workers)
+                    raise MatchingCancelled()
+
+            with patch("pxrd_backend.matching.pipeline.get_context", return_value=get_context("spawn")):
+                with self.assertRaises(MatchingCancelled):
+                    run_matching_pipeline(cfg, Path("data/experiment.xy"), lambda _: None,
+                                          lambda *_: None, cancel_check=check)
+            self.assertTrue(observed, "Expected cancellation while pool workers were active")
+            self.assertEqual({child.pid for child in active_children()} - baseline, set())
+            self.assertTrue(mmap_cache_is_valid(cfg.resolved_mmap_dir(), cfg.wavelength))
+
     def test_matching_exports_and_spawn(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"PXRD_PROJECT_ROOT": tmp}):
             root = Path(tmp).resolve()

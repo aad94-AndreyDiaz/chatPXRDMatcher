@@ -147,6 +147,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Expected an object")
                 if path == "/api/start":
                     self.send_json(session.start(body))
+                elif path == "/api/stop":
+                    self.send_json(session.stop(body))
                 elif path == "/api/discover":
                     self.send_json(session.discover(body))
                 elif path == "/api/save":

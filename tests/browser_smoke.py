@@ -73,11 +73,25 @@ def main():
                     for key in keys:
                         expect(page.locator(f"#{key}")).to_be_attached()
                     expect(page.locator("#section-nav a")).to_have_count(7)
+                    expect(page.locator("#settings")).to_be_visible()
+                    expect(page.locator("#results")).to_be_visible()
+                    expect(page.locator("#stop")).to_be_disabled()
+                    left = page.locator("#results").bounding_box()
+                    right = page.locator("#settings").bounding_box()
+                    assert left["x"] + left["width"] <= right["x"], "Results must be left of settings"
+                    assert abs(left["y"] - right["y"]) < 2, "Panes must share a row"
+                    page.locator("#section-nav a").last.click()
+                    expect(page.locator("#output_matchlist")).to_be_in_viewport()
+                    assert page.locator("#fields").evaluate("(el) => el.scrollTop") > 0
+                    expect(page.locator("#results")).to_be_in_viewport()
+                    page.locator("#section-nav a").first.click()
+                    expect(page.locator("#cache_file")).to_be_in_viewport()
                     if args.screenshots:
                         args.screenshots.mkdir(parents=True, exist_ok=True)
                         page.screenshot(path=str(args.screenshots / "settings-desktop.png"), full_page=False)
                     page.set_viewport_size({"width": 390, "height": 844})
                     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Mobile page overflows"
+                    assert page.locator("#results").bounding_box()["y"] < page.locator("#settings").bounding_box()["y"]
                     if args.screenshots:
                         page.screenshot(path=str(args.screenshots / "settings-mobile.png"), full_page=False)
                     page.set_viewport_size({"width": 1440, "height": 1000})
@@ -109,7 +123,16 @@ def main():
                     for key in ("target_composition_known", "compositional_guess_enabled", "perturbation_enabled"):
                         page.locator(f"#{key}").check()
                     page.locator("#run").click()
+                    expect(page.locator("#stop")).to_be_enabled(timeout=15000)
+                    page.locator("#stop").click()
+                    expect(page.locator("#status")).to_have_text("Stopped", timeout=120000)
+                    expect(page.locator("#run")).to_be_enabled()
+                    expect(page.locator("#stop")).to_be_disabled()
+                    # Start a fresh run after stopping and keep both panes visible.
+                    page.locator("#run").click()
                     expect(page.locator("#status")).to_have_text("Complete", timeout=120000)
+                    expect(page.locator("#settings")).to_be_visible()
+                    expect(page.locator("#results")).to_be_visible()
                     expect(page.locator("#runs option")).to_have_count(3)
                     expect(page.locator("#rows tr")).to_have_count(2)
                     expect(page.locator("#plot")).to_be_visible()
@@ -139,7 +162,14 @@ def main():
                     expect(page.locator("#logs")).to_contain_text("Total time")
                     page.get_by_role("button", name="Help", exact=True).click()
                     expect(page.locator("#help")).to_be_visible()
-                    page.get_by_role("button", name="Settings", exact=True).click()
+                    page.get_by_role("button", name="Sources & acknowledgements", exact=True).click()
+                    expect(page.locator("#bibliography-title")).to_be_visible()
+                    expect(page.locator("#data-sources-title")).to_be_visible()
+                    expect(page.locator("#funding-title")).to_be_visible()
+                    expect(page.locator("#analysis-workspace")).not_to_be_visible()
+                    page.get_by_role("button", name="Workspace", exact=True).click()
+                    expect(page.locator("#settings")).to_be_visible()
+                    expect(page.locator("#results")).to_be_visible()
                     page.locator("#reset").click()
                     expect(page.locator("#experimental_file")).to_have_value("")
                     assert not errors, errors
@@ -147,7 +177,7 @@ def main():
             finally:
                 server.terminate()
                 server.wait(timeout=15)
-    print("Browser smoke test passed (desktop/mobile layout, reference search, Browse, 3 perturbation runs, results, plots, exports, log and reset).")
+    print("Browser smoke test passed (split-pane desktop/mobile layout, reference search, native Browse, Stop/restart, 3 perturbation runs, plots, exports, sources, log and reset).")
 
 
 if __name__ == "__main__":

@@ -40,7 +40,7 @@ function directoryMessage(text: string): void {
 function showError(error: unknown): void { message(errorMessage(error)); }
 
 let initial: RuntimeConfig;
-let activeTab = "settings";
+let activeTab = "analysis-workspace";
 let offset = 0;
 let selected: number | null = null;
 let selectedName = "";
@@ -53,6 +53,8 @@ let fileTarget = "";
 let fileKind: FileKind = "cache";
 let directoryData: DirectoryData | undefined;
 let startInFlight = false;
+let stopInFlight = false;
+let currentRunGeneration = -1;
 let experimentalUploadInFlight = false;
 let pollInFlight: Promise<void> | undefined;
 let rowsRequest = 0;
@@ -74,14 +76,14 @@ function tab(name: string): void {
   for (const panel of document.querySelectorAll<HTMLElement>(".panel")) {
     panel.hidden = panel.id !== name;
   }
-  if (name === "results") draw(displayed);
+  if (name === "analysis-workspace") { draw(displayed); updateGroupHighlight(); }
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
-  button.onclick = () => tab(button.dataset.tab ?? "settings");
+  button.onclick = () => tab(button.dataset.tab ?? "analysis-workspace");
 }
 byId("home-link").onclick = event => {
   event.preventDefault();
-  tab("settings");
+  tab("analysis-workspace");
   window.scrollTo({top: 0, behavior: "auto"});
 };
 
@@ -94,15 +96,19 @@ function highlightGroup(id: string): void {
   }
 }
 function updateGroupHighlight(): void {
-  if (activeTab !== "settings") return;
+  if (activeTab !== "analysis-workspace") return;
+  const fields = byId("fields");
+  const boundary = getComputedStyle(fields).overflowY === "auto"
+    ? fields.getBoundingClientRect().top + 20 : 145;
   let current = fieldGroups[0].id;
   for (const group of fieldGroups) {
     const node = document.getElementById(group.id);
-    if (node && node.getBoundingClientRect().top <= 145) current = group.id;
+    if (node && node.getBoundingClientRect().top <= boundary) current = group.id;
   }
   highlightGroup(current);
 }
 window.addEventListener("scroll", updateGroupHighlight, {passive: true});
+byId("fields").addEventListener("scroll", updateGroupHighlight, {passive: true});
 
 function makeFields(): void {
   fieldsVersion += 1;
@@ -128,7 +134,12 @@ function makeFields(): void {
     anchor.onclick = event => {
       event.preventDefault();
       highlightGroup(group.id);
-      section.scrollIntoView({block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+      const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+      if (getComputedStyle(fields).overflowY === "auto") {
+        fields.scrollTo({top: fields.scrollTop + section.getBoundingClientRect().top - fields.getBoundingClientRect().top - 10, behavior});
+      } else {
+        section.scrollIntoView({block: "start", behavior});
+      }
     };
     groupLinks.set(group.id, anchor);
     sectionNav.append(anchor);
@@ -191,6 +202,7 @@ function makeFields(): void {
       grid.append(wrapper);
     }
   }
+  fields.scrollTop = 0;
   highlightGroup(fieldGroups[0].id);
   input("experimental_file").value = initial.desktop.experimental_file;
   select("xaxis").value = initial.desktop.x_axis_mode;
@@ -342,7 +354,7 @@ input("experimental-picker").onchange = async () => {
     btn("browse-experimental").disabled = false;
     btn("reset").disabled = false;
     input("experimental_file").disabled = false;
-    btn("run").disabled = startInFlight || isMatching();
+    updateRunControls();
   }
 };
 
@@ -352,23 +364,40 @@ btn("reset").onclick = () => {
   if (selected !== null) void selectRow(selected, selectedName).catch(showError);
 };
 btn("run").onclick = async () => {
-  if (startInFlight || experimentalUploadInFlight || isMatching()) return;
+  if (startInFlight || stopInFlight || experimentalUploadInFlight || isMatching()) return;
   message("");
   startInFlight = true;
-  btn("run").disabled = true;
+  updateRunControls();
   try {
-    const started = await api<MatchingStatus>("start", collect());
-    runState = started.state;
-    selected = null;
-    displayed = null;
-    tab("results");
+    await api<MatchingStatus>("start", collect());
     if (pollInFlight) await pollInFlight;
+    tab("analysis-workspace");
+    // Polling owns generation changes and clears old plots/results. Do not
+    // overwrite a newer poll with a potentially stale start response.
     await poll();
   } catch (error) {
     showError(error);
   } finally {
     startInFlight = false;
-    btn("run").disabled = experimentalUploadInFlight || isMatching();
+    updateRunControls();
+  }
+};
+btn("stop").onclick = async () => {
+  if (stopInFlight || runState !== "running") return;
+  stopInFlight = true;
+  updateRunControls();
+  try {
+    if (pollInFlight) await pollInFlight;
+    if (runState === "running") {
+      await api<MatchingStatus>("stop", {generation: currentRunGeneration});
+    }
+    if (pollInFlight) await pollInFlight;
+    await poll();
+  } catch (error) {
+    showError(error);
+  } finally {
+    stopInFlight = false;
+    updateRunControls();
   }
 };
 
@@ -376,7 +405,7 @@ function draw(trace: DiffractionTrace | null): void {
   const canvas = byId<HTMLCanvasElement>("plot");
   canvas.hidden = !trace;
   byId("empty-plot").hidden = Boolean(trace);
-  if (trace && activeTab === "results") renderDiffraction(canvas, trace);
+  if (trace && activeTab === "analysis-workspace") renderDiffraction(canvas, trace);
 }
 function clearPlot(): void {
   plotRequest += 1;
@@ -404,7 +433,11 @@ function setEmptyResults(text: string, detail: string): void {
   empty.hidden = false;
   byId("rows").replaceChildren();
 }
-function isMatching(): boolean { return runState === "running"; }
+function isMatching(): boolean { return runState === "running" || runState === "stopping"; }
+function updateRunControls(): void {
+  btn("run").disabled = startInFlight || stopInFlight || experimentalUploadInFlight || isMatching();
+  btn("stop").disabled = startInFlight || stopInFlight || runState !== "running";
+}
 function poll(): Promise<void> {
   if (pollInFlight) return pollInFlight;
   pollInFlight = updateStatus().finally(() => { pollInFlight = undefined; });
@@ -412,9 +445,13 @@ function poll(): Promise<void> {
 }
 async function updateStatus(): Promise<void> {
   const status = await api<MatchingStatus>("status");
-  btn("run").disabled = startInFlight || experimentalUploadInFlight || status.state === "running";
+  const previousState = runState;
+  runState = status.state;
+  currentRunGeneration = status.generation;
+  updateRunControls();
   byId("status").textContent = status.state === "running"
     ? `Run ${status.progress[0]}/${status.progress[1]} · ${status.progress[2]}/${status.progress[3]}`
+    : status.state === "stopping" ? "Stopping…" : status.state === "stopped" ? "Stopped"
     : status.state === "done" ? "Complete" : status.state === "error" ? "Failed" : "Ready";
   byId("run-dot").dataset.state = status.state;
   const [run, total, done, steps] = status.progress;
@@ -425,12 +462,12 @@ async function updateStatus(): Promise<void> {
   const logs = byId("logs");
   const text = status.logs.join("\n") || "No matching run yet.";
   if (logs.textContent !== text) logs.textContent = text;
-  if (status.error && runState !== status.state) message(status.error);
-  runState = status.state;
+  if (status.error && previousState !== status.state) message(status.error);
 
   activeRuns = status.runs;
   const reset = status.generation !== generation;
-  if (reset || runCount !== status.runs.length) {
+  if (reset || runCount !== status.runs.length ||
+      (!status.runs.length && previousState !== status.state)) {
     const previous = select("runs").value;
     generation = status.generation;
     runCount = status.runs.length;
@@ -455,8 +492,10 @@ async function updateStatus(): Promise<void> {
     btn("search").disabled = !status.runs.length;
     if (status.runs.length) await showRows(!reset && selected !== null);
     else {
-      setEmptyResults(status.state === "running" ? "Matching in progress" : "No matching results yet",
-        status.state === "running" ? "Candidate structures appear when a run completes." : "Choose an experimental pattern and run matching to populate the table.");
+      const busy = status.state === "running" || status.state === "stopping";
+      setEmptyResults(busy ? "Matching in progress" : status.state === "stopped" ? "Run stopped" : "No matching results yet",
+        busy ? "Candidate structures appear when a run completes." : status.state === "stopped"
+          ? "Select an experimental pattern and start a new run." : "Choose an experimental pattern and run matching to populate the table.");
       byId("page").textContent = "No results";
       btn("previous").disabled = true;
       btn("next").disabled = true;
@@ -465,7 +504,9 @@ async function updateStatus(): Promise<void> {
   }
   const r = status.runs[Number(select("runs").value)];
   byId("run-summary").textContent = r
-    ? `${r.structures.toLocaleString()} / ${r.total_structures.toLocaleString()} structures · ${r.seconds.toFixed(2)} s`
+    ? `${r.structures.toLocaleString()} / ${r.total_structures.toLocaleString()} structures · ${r.seconds.toFixed(2)} s${status.state === "stopped" ? " · Batch stopped" : ""}`
+    : status.state === "stopping" ? "Waiting for the engine to release resources."
+    : status.state === "stopped" ? "Matching stopped. Ready for a new run."
     : status.state === "running" ? "The local engine is matching structures." : "Run a match to explore candidate structures.";
 }
 
@@ -552,7 +593,7 @@ select("xaxis").onchange = select("yaxis").onchange = () => {
   if (selected !== null) void selectRow(selected, selectedName).catch(showError);
 };
 window.addEventListener("resize", () => {
-  if (displayed && activeTab === "results") draw(displayed);
+  if (displayed && activeTab === "analysis-workspace") draw(displayed);
 });
 
 async function searchComposition(): Promise<void> {

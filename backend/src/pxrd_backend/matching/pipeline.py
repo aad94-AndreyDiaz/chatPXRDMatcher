@@ -13,7 +13,7 @@ import gc
 import tempfile
 import time
 from dataclasses import dataclass
-from multiprocessing import get_context
+from multiprocessing import TimeoutError as PoolTimeout, get_context
 from pathlib import Path
 from typing import Optional
 
@@ -47,6 +47,10 @@ from pxrd_backend.matching.scoring import (
     process_structure_range,
     score_subclass,
 )
+
+
+class MatchingCancelled(Exception):
+    """The caller requested cancellation at a safe checkpoint."""
 
 
 @dataclass
@@ -86,7 +90,11 @@ def run_matching_pipeline(
     log,
     progress_cb,
     two_theta_shift: float = 0.0,
+    *,
+    cancel_check=None,
 ) -> PipelineResult:
+    check = cancel_check or (lambda: None)
+    check()
     exp_path = resolve_project_path(exp_path)
     total_start = time.time()
 
@@ -161,7 +169,9 @@ def run_matching_pipeline(
     s_tol_plus = np.ascontiguousarray(exp_tol_plus[score_order], dtype=np.float32)
     guard = cfg.guard_params()
 
-    composition_lookup = load_composition_lookup(cfg.composition_file, log)
+    check()
+    composition_lookup = load_composition_lookup(cfg.composition_file, log, cancel_check)
+    check()
 
     subclass_edges = np.linspace(
         float(np.min(exp_d)),
@@ -171,7 +181,8 @@ def run_matching_pipeline(
     subclass_edges[0] -= 1e-6
     subclass_edges[-1] += 1e-6
 
-    extract_cache_members_streaming(cfg, log)
+    extract_cache_members_streaming(cfg, log, cancel_check)
+    check()
     flat_d, flat_i, offsets, names, cached_wavelength = open_parent_memmaps(cfg)
     number_of_structures = names.size
     log(f"Cached structures:  {number_of_structures:,}")
@@ -187,10 +198,10 @@ def run_matching_pipeline(
     if excluded_elements:
         log("Resolving compositions for element-exclusion filter...")
         structure_compositions = build_structure_composition_index(
-            names, composition_lookup
+            names, composition_lookup, cancel_check
         )
         included_indices = filter_excluded_structures(
-            structure_compositions, excluded_elements
+            structure_compositions, excluded_elements, cancel_check
         )
         log(
             f"Excluding structures containing: {', '.join(sorted(excluded_elements))} -- "
@@ -208,7 +219,7 @@ def run_matching_pipeline(
     if cfg.target_composition_known:
         log(f"Searching cache for composition '{cfg.target_composition}'...")
         target_indices = find_structures_by_composition(
-            names, composition_lookup, cfg.target_composition
+            names, composition_lookup, cfg.target_composition, cancel_check
         )
         log(
             f"Found {len(target_indices):,} cached structure(s) "
@@ -241,9 +252,11 @@ def run_matching_pipeline(
             f"'{cfg.compositional_guess_composition}'..."
         )
         guess_indices = find_structures_by_reduced_composition(
-            names, composition_lookup, cfg.compositional_guess_composition
+            names, composition_lookup, cfg.compositional_guess_composition, cancel_check
         )
-        for structure_index in guess_indices:
+        for i, structure_index in enumerate(guess_indices):
+            if i % 512 == 0:
+                check()
             full_name = str(names[structure_index]).strip()
             compositional_guess_bucket.append(
                 (
@@ -264,6 +277,8 @@ def run_matching_pipeline(
     target_scores = np.zeros((1, n_targets), dtype=np.float64)
 
     for i, structure_index in enumerate(target_indices):
+        if i % 128 == 0:
+            check()
         peak_start = int(offsets[structure_index])
         peak_end = int(offsets[structure_index + 1])
         score = score_subclass(
@@ -285,6 +300,7 @@ def run_matching_pipeline(
         )
         target_scores[0, i] = score
 
+    check()
     requested_ranges = cfg.nproc * cfg.ranges_per_process
     structure_ranges = make_peak_balanced_ranges(
         offsets, requested_ranges, indices=included_indices
@@ -298,7 +314,9 @@ def run_matching_pipeline(
     gc.collect()
 
     log("Precompiling Numba scoring functions...")
+    check()
     precompile_numba_functions(cfg)
+    check()
 
     scoring_start = time.time()
     log("Starting worker pool (subclass method)...")
@@ -311,8 +329,10 @@ def run_matching_pipeline(
     # Pass a small pathname rather than copying millions of structure indices
     # into every spawned worker. Each child maps the same read-only array.
     with tempfile.TemporaryDirectory(prefix="pxrd-indices-") as directory:
+        check()
         indices_path = Path(directory) / "indices.npy"
         np.save(indices_path, included_indices, allow_pickle=False)
+        check()
         with context.Pool(
             processes=min(cfg.nproc, len(structure_ranges)),
             initializer=initialize_worker,
@@ -336,11 +356,18 @@ def run_matching_pipeline(
             maxtasksperchild=8,
         ) as pool:
             completed = 0
-            for result in pool.imap_unordered(
-                process_structure_range,
-                structure_ranges,
-                chunksize=1,
-            ):
+            pending = pool.imap_unordered(
+                process_structure_range, structure_ranges, chunksize=1,
+            )
+            while completed < len(structure_ranges):
+                # Poll between results so Stop does not wait for a long range.
+                # Raising here exits the Pool context, terminating its workers.
+                check()
+                try:
+                    result = pending.next(timeout=0.2)
+                except PoolTimeout:
+                    continue
+                check()
                 worker_results.append(result)
                 completed += 1
                 log(
@@ -350,6 +377,7 @@ def run_matching_pipeline(
                 )
                 progress_cb(completed, len(structure_ranges))
 
+    check()
     scoring_elapsed = time.time() - scoring_start
 
     top_results = merge_worker_top_results(worker_results, cfg.top_n)
@@ -363,6 +391,8 @@ def run_matching_pipeline(
     if cfg.target_composition_known:
         target_report = []
         for i, structure_index in enumerate(target_indices):
+            if i % 512 == 0:
+                check()
             full_name = str(names[structure_index]).strip()
             display_id = get_id(full_name)
             score = target_scores[0, i]
@@ -402,6 +432,7 @@ def run_matching_pipeline(
             )
         )
 
+    check()
     total_elapsed = time.time() - total_start
 
     log("")

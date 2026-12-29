@@ -56,7 +56,9 @@ def mmap_cache_is_valid(mmap_dir: Path, wavelength: float) -> bool:
         return False
 
 
-def extract_cache_members_streaming(cfg: MatchConfig, log) -> None:
+def extract_cache_members_streaming(cfg: MatchConfig, log, cancel_check=None) -> None:
+    check = cancel_check or (lambda: None)
+    check()
     cache_file = Path(cfg.cache_file)
     mmap_dir = cfg.resolved_mmap_dir()
     if not cache_file.exists():
@@ -80,17 +82,21 @@ def extract_cache_members_streaming(cfg: MatchConfig, log) -> None:
             if missing:
                 raise KeyError("Cache is missing required members: " + ", ".join(sorted(missing)))
             for member_name in sorted(required_members):
+                check()
                 destination = temporary_dir / member_name
                 member_info = archive.getinfo(member_name)
                 log(f"  Extracting {member_name}: {member_info.file_size / (1024 ** 3):,.2f} GiB")
                 with archive.open(member_info, mode="r") as source:
                     with open(destination, mode="wb", buffering=0) as output:
                         while True:
+                            check()
                             block = source.read(cfg.extraction_buffer_size)
                             if not block:
                                 break
                             output.write(block)
 
+        # Publish only a complete extraction; cancellation leaves the previous cache intact.
+        check()
         if mmap_dir.exists():
             shutil.rmtree(mmap_dir, ignore_errors=True)
         os.replace(temporary_dir, mmap_dir)

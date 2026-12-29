@@ -17,9 +17,9 @@
         <span>PXRD<span class="brand-light"> Matcher</span></span>
       </a>
       <nav class="app-nav" aria-label="Main navigation">
-        <button type="button" data-tab="settings" class="active" aria-current="page">Settings</button>
-        <button type="button" data-tab="results">Results &amp; plots</button>
+        <button type="button" data-tab="analysis-workspace" class="active" aria-current="page">Workspace</button>
         <button type="button" data-tab="log">Activity log</button>
+        <button type="button" data-tab="sources">Sources &amp; acknowledgements</button>
         <button type="button" data-tab="help">Help</button>
       </nav>
       <div class="local-status"><span class="status-dot"></span><span>Local session</span></div>
@@ -28,31 +28,25 @@
   <main id="workspace" class="workspace">
     <div class="workspace-heading">
       <div>
-        <p class="eyebrow">POWDER X-RAY DIFFRACTION</p>
         <h1>Structure matching</h1>
-        <p class="subtitle">Compare experimental diffraction patterns against your reference structure cache.</p>
       </div>
       <span class="engine-status"><span class="status-dot"></span><span>Native CPU engine</span></span>
     </div>
 
     <section class="experiment-card" aria-labelledby="experiment-title">
-      <div class="card-header experiment-header">
-        <div class="section-icon" aria-hidden="true">↗</div>
-        <div>
-          <h2 id="experiment-title">Experimental pattern</h2>
-          <p>Select the diffraction data for your next matching run.</p>
-        </div>
-      </div>
       <div class="experiment-fields">
         <div class="field experiment-input">
-          <label for="experimental_file">Pattern file</label>
+          <label for="experimental_file" id="experiment-title">Experimental pattern</label>
           <div class="pathrow">
             <input id="experimental_file" type="text" placeholder="Enter a path or browse for a pattern file" autocomplete="off">
             <button type="button" id="browse-experimental" disabled>Browse</button>
             <input id="experimental-picker" type="file" accept=".xy,.dat,.csv,.txt" aria-label="Choose experimental pattern file" hidden>
           </div>
         </div>
-        <button type="button" id="run" class="primary run-button" disabled><span aria-hidden="true" class="play-icon"></span>Run matching</button>
+        <div class="run-actions">
+          <button type="button" id="run" class="primary run-button" disabled><span aria-hidden="true" class="play-icon"></span>Run matching</button>
+          <button type="button" id="stop" class="stop-button" disabled><span aria-hidden="true" class="stop-icon"></span>Stop</button>
+        </div>
       </div>
       <div class="progressrow" aria-live="polite">
         <span class="run-status"><span class="status-dot" id="run-dot"></span><span id="status">Connecting…</span></span>
@@ -63,71 +57,69 @@
 
     <div id="message" class="notice" role="status" aria-live="polite" hidden></div>
 
-    <section id="settings" class="panel" aria-labelledby="settings-title">
-      <div class="panel-heading">
-        <div><h2 id="settings-title">Matching settings</h2><p>Configure the reference data, matching parameters and output paths.</p></div>
-        <button type="button" class="text-button" id="reset" disabled>↻ Restore initial values</button>
-      </div>
-      <div class="settings-layout">
-        <aside class="settings-sidebar" aria-label="Settings sections">
-          <div class="sidebar-label">Configuration</div>
-          <nav id="section-nav" class="section-nav" aria-label="Configuration sections"></nav>
-          <div class="sidebar-note">
-            <span class="status-dot"></span>
-            <p>All data and calculations remain on this computer or its local container.</p>
+    <section id="analysis-workspace" class="panel analysis-workspace" aria-label="Results and settings workspace">
+      <section id="results" class="workspace-pane results-pane" aria-labelledby="results-title">
+        <div class="pane-heading">
+          <div><h2 id="results-title">Results &amp; plots</h2><p id="run-summary">Run a match to explore candidate structures.</p></div>
+          <div class="actions">
+            <button type="button" id="save-csv" disabled>Save CSV</button>
+            <button type="button" id="save-figure" disabled>Save figure</button>
           </div>
-        </aside>
-        <div id="fields" class="settings-fields"><div class="loading">Loading settings…</div></div>
-      </div>
-    </section>
+        </div>
+        <div class="results-content" id="results-content">
+          <div class="result-card chart-box">
+            <div class="card-header result-header">
+              <div><h3>Diffraction comparison</h3><p id="plot-title">Select a result to compare patterns.</p></div>
+              <div class="result-selects">
+                <label for="xaxis">X axis<select id="xaxis"><option value="2theta">2θ</option><option value="d">d-spacing</option></select></label>
+                <label for="yaxis">Y axis<select id="yaxis"><option value="sqrt">√Intensity</option><option value="intensity">Intensity</option></select></label>
+              </div>
+            </div>
+            <div class="plot-area">
+              <div id="empty-plot" class="empty-state plot-empty"><strong>No structure selected</strong><p>Choose a row to display simulated and experimental peaks.</p></div>
+              <canvas id="plot" width="1100" height="520" aria-label="Experimental and simulated diffraction patterns" hidden></canvas>
+            </div>
+          </div>
+          <div class="result-card candidates-card">
+            <div class="card-header result-header">
+              <div><h3>Candidate structures</h3><p>Select a structure to compare patterns.</p></div>
+              <div class="result-selects">
+                <label for="runs">Perturbation run<select id="runs" disabled></select></label>
+                <label for="kind">Result type<select id="kind"><option value="top">Top matches</option><option value="target">Target composition</option><option value="guess">Compositional guess</option></select></label>
+              </div>
+            </div>
+            <div class="composition-search">
+              <label for="target-search">Composition across runs</label>
+              <div class="pathrow">
+                <input id="target-search" placeholder="e.g. CuO, Fe3GeTe2" autocomplete="off">
+                <button type="button" id="search" disabled>Search composition</button>
+              </div>
+              <p id="search-summary" aria-live="polite"></p><div id="search-hits"></div>
+            </div>
+            <div class="table-wrap">
+              <table aria-label="Candidate structures">
+                <thead><tr><th scope="col">Rank</th><th scope="col">Structure</th><th scope="col">Composition</th><th scope="col" class="numeric">Score</th><th scope="col" class="numeric">Percentile</th></tr></thead>
+                <tbody id="rows"></tbody>
+              </table>
+              <div id="empty-results" class="empty-state"><strong>No matching results yet</strong><p>Choose an experimental pattern and run matching to populate the table.</p></div>
+            </div>
+            <div class="pager"><span id="page">No results</span><div class="actions"><button type="button" id="previous" disabled>‹ Previous</button><button type="button" id="next" disabled>Next ›</button></div></div>
+          </div>
 
-    <section id="results" class="panel" aria-labelledby="results-title" hidden>
-      <div class="panel-heading">
-        <div><h2 id="results-title">Matching results</h2><p id="run-summary">Run a match to explore candidate structures.</p></div>
-        <div class="actions">
-          <button type="button" id="save-csv" disabled>Save CSV</button>
-          <button type="button" id="save-figure" disabled>Save figure</button>
         </div>
-      </div>
-      <div class="result-card">
-        <div class="card-header result-header">
-          <div><h3>Candidate structures</h3><p>Select a ranked structure to compare its diffraction pattern.</p></div>
-          <div class="result-selects">
-            <label for="runs">Perturbation run<select id="runs" disabled></select></label>
-            <label for="kind">Result type<select id="kind"><option value="top">Top matches</option><option value="target">Target composition</option><option value="guess">Compositional guess</option></select></label>
-          </div>
-        </div>
-        <div class="composition-search">
-          <label for="target-search">Composition across runs</label>
-          <div class="pathrow">
-            <input id="target-search" placeholder="e.g. CuO, Fe3GeTe2" autocomplete="off">
-            <button type="button" id="search" disabled>Search composition</button>
-          </div>
-          <p id="search-summary" aria-live="polite"></p><div id="search-hits"></div>
-        </div>
-        <div class="table-wrap">
-          <table aria-label="Candidate structures">
-            <thead><tr><th scope="col">Rank</th><th scope="col">Structure</th><th scope="col">Composition</th><th scope="col" class="numeric">Score</th><th scope="col" class="numeric">Percentile</th></tr></thead>
-            <tbody id="rows"></tbody>
-          </table>
-          <div id="empty-results" class="empty-state"><span class="empty-icon" aria-hidden="true">⌕</span><strong>No matching results yet</strong><p>Choose an experimental pattern and run matching to populate the table.</p></div>
-        </div>
-        <div class="pager"><span id="page">No results</span><div class="actions"><button type="button" id="previous" disabled>‹ Previous</button><button type="button" id="next" disabled>Next ›</button></div></div>
-      </div>
+      </section>
 
-      <div class="result-card chart-box">
-        <div class="card-header result-header">
-          <div><h3>Diffraction comparison</h3><p id="plot-title">Select a result to compare patterns.</p></div>
-          <div class="result-selects">
-            <label for="xaxis">X axis<select id="xaxis"><option value="2theta">2θ</option><option value="d">d-spacing</option></select></label>
-            <label for="yaxis">Y axis<select id="yaxis"><option value="sqrt">√Intensity</option><option value="intensity">Intensity</option></select></label>
-          </div>
+      <section id="settings" class="workspace-pane settings-pane" aria-labelledby="settings-title">
+        <div class="pane-heading">
+          <h2 id="settings-title">Settings</h2>
+          <button type="button" class="text-button" id="reset" disabled>Reset defaults</button>
         </div>
-        <div class="plot-area">
-          <div id="empty-plot" class="empty-state plot-empty"><span class="empty-icon" aria-hidden="true">⌁</span><strong>No structure selected</strong><p>Choose a row to display simulated and experimental peaks.</p></div>
-          <canvas id="plot" width="1100" height="520" aria-label="Experimental and simulated diffraction patterns" hidden></canvas>
+        <div class="settings-layout">
+          <nav id="section-nav" class="section-nav settings-sections" aria-label="Configuration sections"></nav>
+          <div id="fields" class="settings-fields"><div class="loading">Loading settings…</div></div>
         </div>
-      </div>
+      </section>
+
     </section>
 
     <section id="log" class="panel" aria-labelledby="log-title" hidden>
@@ -135,11 +127,29 @@
       <div class="result-card log-card"><div class="card-header"><h3>Engine output</h3></div><pre id="logs" tabindex="0">No matching run yet.</pre></div>
     </section>
 
+    <section id="sources" class="panel sources-panel" aria-labelledby="sources-title" hidden>
+      <div class="panel-heading"><div><h2 id="sources-title">Sources &amp; acknowledgements</h2><p>References, research data provenance and funding disclosures.</p></div></div>
+      <div class="sources-document">
+        <section aria-labelledby="bibliography-title">
+          <h3 id="bibliography-title">Bibliography</h3>
+          <p class="placeholder">Publication references and citation details will be added here.</p>
+        </section>
+        <section aria-labelledby="data-sources-title">
+          <h3 id="data-sources-title">Data sources</h3>
+          <p class="placeholder">Reference database names, versions, provenance and access information will be added here.</p>
+        </section>
+        <section aria-labelledby="funding-title">
+          <h3 id="funding-title">Funding &amp; acknowledgements</h3>
+          <p class="placeholder">Funding agencies, grant numbers, institutional support and contributor acknowledgements will be added here.</p>
+        </section>
+      </div>
+    </section>
+
     <section id="help" class="panel" aria-labelledby="help-title" hidden>
       <div class="panel-heading"><div><h2 id="help-title">Using PXRD Matcher</h2><p>Prepare a matching run and inspect its results.</p></div></div>
       <div class="help-grid">
         <article class="help-card"><h3>Reference data</h3><p>Choose an experimental pattern using your operating system’s file picker, or enter a path accessible to the matching engine. Browser-selected patterns are copied to the local data/experimental_uploads folder. The reference-file arrow searches the configured path, data folder, and recent Downloads.</p></article>
-        <article class="help-card"><h3>Matching and plots</h3><p>Matching uses the native Numba kernels, memory-mapped cache and multiprocessing engine. Select a result to compare peaks, change either plotting axis, and save CSV or PNG reports.</p></article>
+        <article class="help-card"><h3>Matching and plots</h3><p>Matching uses the native Numba kernels, memory-mapped cache and multiprocessing engine. Results and settings are shown together in the Workspace. Use Stop to cancel the current matching batch. Select a result to compare peaks or save reports.</p></article>
         <article class="help-card"><h3>Settings and perturbation</h3><p>Changes in Settings apply to the next run. When perturbations are enabled, each shift has its own results and automatically named export files. A blank composition CSV disables chemistry lookup.</p></article>
         <article class="help-card"><h3>Local computing</h3><p>All computations and reference files remain in the current machine or container. If using a container, mount the directories containing your data.</p></article>
       </div>
