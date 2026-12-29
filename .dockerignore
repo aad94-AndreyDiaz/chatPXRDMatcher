@@ -13,3 +13,4 @@ data
 **/*.npy
 **/*_mmap
 runtime_defaults.json
+**/node_modules

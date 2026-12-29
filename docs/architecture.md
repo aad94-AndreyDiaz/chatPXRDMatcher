@@ -101,7 +101,7 @@ The launcher calls `freeze_support()` before importing the GUI.
 ## Local web runtime
 
 ```text
-Browser (client-rendered HTML/CSS/JS)
+Browser (client-rendered HTML/CSS, compiled TypeScript)
    -> loopback HTTP API + local session token
       -> frontend.web.session (background matching thread)
          -> existing backend.matching.pipeline
@@ -120,3 +120,11 @@ mounted data/output paths. Cross-platform builds use native dependencies and
 are packaged per OS and architecture. Scientific speed depends on the
 available CPU allocation, RAM and disk; benchmark the full research cache
 before drawing conclusions about platform-specific throughput.
+
+The TypeScript source is organized in `frontend/web_src/`: typed local API
+contracts (`api.ts`), the settings inventory (`settings.ts`), client-side
+diffraction plotting (`plot.ts`), and UI controller (`app.ts`). Strict
+TypeScript compilation emits the checked-in offline `web/assets/app.js`.
+Node.js is a development dependency only; the Python runtime does not use it.
+The browser and original Tkinter application continue to share the same
+Python engine and runtime defaults.

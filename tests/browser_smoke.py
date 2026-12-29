@@ -1,0 +1,147 @@
+"""Optional real Chromium UI regression with synthetic PXRD data.
+
+Install Playwright and its Chromium browser in a developer environment.
+Use --python to run the backend with a different Python interpreter, and
+--chromium for an existing Chromium executable.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import urlopen
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def open_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--python", default=sys.executable, help="Python executable with both PXRD packages installed")
+    parser.add_argument("--chromium", help="Optional local Chromium executable")
+    parser.add_argument("--screenshots", type=Path, help="Optional directory for QA screenshots")
+    args = parser.parse_args()
+    from playwright.sync_api import sync_playwright, expect
+
+    with tempfile.TemporaryDirectory(prefix="pxrd-browser-") as directory:
+        root = Path(directory).resolve()
+        subprocess.run([args.python, "-c",
+                        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                        "from test_monorepo import create_fixture; create_fixture(Path(sys.argv[2]))",
+                        str(ROOT / "tests"), str(root)], check=True)
+        port = open_port()
+        url = f"http://127.0.0.1:{port}"
+        env = {**os.environ, "PXRD_PROJECT_ROOT": str(root)}
+        with subprocess.Popen([args.python, str(ROOT / "run_web.py"), "--no-browser", "--port", str(port)],
+                              env=env) as server:
+            try:
+                for _ in range(120):
+                    try:
+                        with urlopen(url, timeout=2):
+                            break
+                    except OSError:
+                        if server.poll() is not None:
+                            raise RuntimeError("Local PXRD server exited")
+                        time.sleep(.1)
+                else:
+                    raise RuntimeError("Local PXRD server did not start")
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch(executable_path=args.chromium, headless=True)
+                    page = browser.new_page(viewport={"width": 1440, "height": 1000})
+                    errors = []
+                    page.on("pageerror", lambda error: errors.append(str(error)))
+                    page.goto(url)
+                    expect(page.locator("#status")).to_have_text("Ready", timeout=15000)
+                    expect(page.locator("#cache_file-status")).to_contain_text("Found", timeout=15000)
+                    expect(page.locator("#composition_file-status")).to_contain_text("Found")
+                    # Every backend matching key has an editable frontend control.
+                    keys = page.evaluate("""async () => {
+                      const token = document.querySelector('meta[name=pxrd-token]').content;
+                      return Object.keys((await (await fetch('/api/config', {headers: {'X-PXRD-Token': token}})).json()).match);
+                    }""")
+                    for key in keys:
+                        expect(page.locator(f"#{key}")).to_be_attached()
+                    expect(page.locator("#section-nav a")).to_have_count(7)
+                    if args.screenshots:
+                        args.screenshots.mkdir(parents=True, exist_ok=True)
+                        page.screenshot(path=str(args.screenshots / "settings-desktop.png"), full_page=False)
+                    page.set_viewport_size({"width": 390, "height": 844})
+                    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Mobile page overflows"
+                    if args.screenshots:
+                        page.screenshot(path=str(args.screenshots / "settings-mobile.png"), full_page=False)
+                    page.set_viewport_size({"width": 1440, "height": 1000})
+
+                    # Existing reference discovery button and file selection.
+                    page.locator("#cache_file").fill("missing/smallCukaCache.npz")
+                    page.locator("#cache_file-find").click()
+                    expect(page.locator("#cache_file")).to_have_value(str(root / "data/smallCukaCache.npz"))
+                    page.get_by_role("button", name="Browse", exact=True).click()
+                    page.get_by_role("button", name="Open directory data", exact=True).click()
+                    page.get_by_role("button", name="Select file experiment.xy", exact=True).click()
+                    expect(page.locator("#experimental_file")).to_have_value(str(root / "data/experiment.xy"))
+
+                    # Exercise the original backend via the newly compiled browser controls.
+                    for key, value in {"nproc": "1", "ranges_per_process": "2", "top_n": "3",
+                                       "excluded_elements": "C", "target_composition": "C",
+                                       "compositional_guess_composition": "Cu2O2",
+                                       "perturbation_range": "0.05", "perturbation_count": "3",
+                                       "output_matchlist": "results/matches.csv",
+                                       "output_figure": "results/comparison.png"}.items():
+                        page.locator(f"#{key}").fill(value)
+                    for key in ("target_composition_known", "compositional_guess_enabled", "perturbation_enabled"):
+                        page.locator(f"#{key}").check()
+                    page.locator("#run").click()
+                    expect(page.locator("#status")).to_have_text("Complete", timeout=120000)
+                    expect(page.locator("#runs option")).to_have_count(3)
+                    expect(page.locator("#rows tr")).to_have_count(2)
+                    expect(page.locator("#plot")).to_be_visible()
+                    page.locator("#runs").select_option("1")
+                    page.locator("#kind").select_option("target")
+                    expect(page.locator("#rows tr")).to_have_count(1)
+                    expect(page.locator("#rows")).to_contain_text("C")
+                    page.locator("#kind").select_option("guess")
+                    expect(page.locator("#rows tr")).to_have_count(2)
+                    page.locator("#kind").select_option("top")
+                    page.locator("#rows tr").first.focus()
+                    page.keyboard.press("Enter")
+                    page.locator("#xaxis").select_option("d")
+                    page.locator("#yaxis").select_option("intensity")
+                    page.locator("#target-search").fill("CuO")
+                    page.locator("#search").click()
+                    expect(page.locator("#search-summary")).to_contain_text("CuO:")
+                    page.locator("#save-figure").click()
+                    expect(page.locator("#message")).to_contain_text("Saved:")
+                    page.locator("#save-csv").click()
+                    expect(page.locator("#message")).to_contain_text("Saved:")
+                    assert len(list((root / "results").glob("*.png"))) == 3
+                    assert len(list((root / "results").glob("*.csv"))) == 3
+                    if args.screenshots:
+                        page.screenshot(path=str(args.screenshots / "results-desktop.png"), full_page=True)
+                    page.get_by_role("button", name="Activity log", exact=True).click()
+                    expect(page.locator("#logs")).to_contain_text("Total time")
+                    page.get_by_role("button", name="Help", exact=True).click()
+                    expect(page.locator("#help")).to_be_visible()
+                    page.get_by_role("button", name="Settings", exact=True).click()
+                    page.locator("#reset").click()
+                    expect(page.locator("#experimental_file")).to_have_value("")
+                    assert not errors, errors
+                    browser.close()
+            finally:
+                server.terminate()
+                server.wait(timeout=15)
+    print("Browser smoke test passed (desktop/mobile layout, reference search, Browse, 3 perturbation runs, results, plots, exports, log and reset).")
+
+
+if __name__ == "__main__":
+    main()

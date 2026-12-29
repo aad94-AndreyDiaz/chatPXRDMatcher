@@ -13,13 +13,15 @@ chatPXRDMatcher/
 ├── frontend/
 │   ├── pyproject.toml
 │   ├── requirements.txt
+│   ├── package.json     # developer-only TypeScript toolchain
+│   ├── web_src/         # TypeScript API, settings, plotting and UI controller
 │   └── src/pxrd_frontend/
 │       ├── app/         # launcher, application window, worker coordination
 │       ├── config/      # initial desktop runtime settings
 │       ├── components/  # reusable hover tooltip
 │       ├── views/       # settings, results/plots, help
 │       ├── services/    # figure export and reference-file search
-│       └── web/         # private local HTTP API and client-rendered browser UI
+│       └── web/         # private local HTTP API and compiled browser assets
 ├── backend/
 │   ├── pyproject.toml
 │   ├── requirements.txt
@@ -86,8 +88,9 @@ The optional `--port 8766` changes the port; `--no-browser` skips opening
 the browser. After installation, `pxrd-web` is another entry point.
 Tk and a windowing system are not required for the web interface.
 
-HTML, CSS, and JavaScript render the controls, tables and diffraction plots
-in your browser. A private local Python service runs the original Numba and
+HTML and CSS provide the light research-database interface. The structured
+TypeScript frontend is compiled to JavaScript and renders controls, result
+tables and diffraction plots directly in your browser. A private local Python service runs the original Numba and
 multiprocessing engine. File paths, search, memory-mapped reference data,
 composition filters, perturbation runs, reported matches, plot axes and
 CSV/PNG exports use that local service. The browser does not upload the
@@ -228,6 +231,33 @@ and keep the extracted folder intact). The single-file build produces
 format; provide it separately. Use `--rebuild-env` to recreate the build
 environment or `--env-file` to explicitly override versions with a Conda
 YAML export. No source copying or Windows-specific text patching is required.
+
+## Browser frontend development
+
+The browser interface uses a framework-free, strict TypeScript implementation
+in `frontend/web_src/` with separate API contracts, settings definitions,
+plot renderer, and application controller. HTML/CSS and the generated
+`app.js` are served from `frontend/src/pxrd_frontend/web/assets/`.
+Only the developer build requires Node.js/npm:
+
+```bash
+npm ci --prefix frontend
+npm run check --prefix frontend
+```
+
+The generated JavaScript is checked into the repository so researchers,
+Python installations, native executables and container deployments do not
+need Node.js. Rebuild it after TypeScript changes. The existing Python
+backend, runtime presets, local API and Tkinter interface are unchanged.
+
+An optional real-browser smoke test (requires Python Playwright and Chromium)
+uses synthetic data:
+
+```bash
+python -m pip install playwright
+python -m playwright install chromium
+python tests/browser_smoke.py
+```
 
 ## Development and testing
 

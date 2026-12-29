@@ -23,3 +23,6 @@ data/*
 
 # Optional machine-specific desktop defaults (may contain personal paths)
 runtime_defaults.json
+
+# Browser frontend development dependencies (compiled app.js is tracked)
+node_modules/

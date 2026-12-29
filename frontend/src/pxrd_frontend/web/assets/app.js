@@ -1,159 +1,834 @@
 "use strict";
-const $ = id => document.getElementById(id);
-const token = document.querySelector('meta[name="pxrd-token"]').content;
-const api = async (path, body) => {
-  const options = {headers: {"X-PXRD-Token": token}};
-  if (body !== undefined) {options.method = "POST"; options.headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body);}
-  const response = await fetch("/api/" + path, options);
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Request failed");
-  return result;
-};
-const message = text => $("message").textContent = text || "";
-const groups = [
- ["Reference data", [["cache_file","PXRD cache (.npz)","cache"],["composition_file","Composition CSV","composition"],["mmap_dir","Memory-mapped cache directory"]]],
- ["Parallel processing", [["nproc","CPU worker processes"],["ranges_per_process","Ranges per process"],["extraction_buffer_size","Extraction buffer (bytes)"],["rebuild_mmap_cache","Force rebuild of memory-mapped cache"]]],
- ["Instrument geometry & matching", [["wavelength","Wavelength (Å)"],["two_theta_tolerance","2θ tolerance (degrees)"],["subclass_count","Subclass strata"],["top_n","Top matches"],["intensity_match_threshold","Intensity threshold"],["intensity_quality_near","Intensity quality (near)"],["intensity_quality_floor","Intensity quality (floor)"],["intensity_quality_decay","Intensity quality decay"],["missing_peak_penalty","Missing-peak penalty"]]],
- ["Subclass guards", [["subclass_max_share","Maximum subclass share"],["extra_peak_penalty","Unexplained-peak penalty"],["extra_peak_min_intensity","Minimum simulated intensity"],["shared_peak_credit","Shared peak credit"]]],
- ["Composition", [["excluded_elements","Excluded elements"],["target_composition_known","Known target composition"],["target_composition","Target formula"],["compositional_guess_enabled","Enable compositional guess"],["compositional_guess_composition","Guess formula"]]],
- ["Perturbation", [["perturbation_enabled","Enable perturbation experiments"],["perturbation_range","Maximum 2θ shift (± degrees)"],["perturbation_count","Number of runs"]]],
- ["Output paths", [["output_figure","Output PNG (blank = alongside experiment)"],["output_matchlist","Output CSV (blank = alongside experiment)"]]]
+const sessionToken = document.querySelector('meta[name="pxrd-token"]')?.content;
+async function api(path, body) {
+    const headers = { "X-PXRD-Token": sessionToken ?? "" };
+    const options = { headers };
+    if (body !== undefined) {
+        options.method = "POST";
+        headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(body);
+    }
+    const response = await fetch("/api/" + path, options);
+    const result = await response.json();
+    if (!response.ok)
+        throw new Error(result.error || "Request failed");
+    return result;
+}
+function query(path, params) {
+    return path + "?" + new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]));
+}
+function errorMessage(error) {
+    return error instanceof Error ? error.message : String(error);
+}
+const fieldGroups = [
+    {
+        id: "reference-data", title: "Reference data",
+        description: "Source files and the extracted memory-mapped cache.",
+        fields: [
+            { key: "cache_file", label: "PXRD cache (.npz)", fileKind: "cache", full: true },
+            { key: "composition_file", label: "Composition CSV", fileKind: "composition", full: true },
+            { key: "mmap_dir", label: "Memory-mapped cache directory", full: true, note: "Blank uses the directory beside the selected cache." }
+        ]
+    },
+    {
+        id: "parallel-processing", title: "Parallel processing",
+        description: "Manage the CPU workers and cache extraction.",
+        fields: [
+            { key: "nproc", label: "CPU worker processes" },
+            { key: "ranges_per_process", label: "Ranges per process" },
+            { key: "extraction_buffer_size", label: "Extraction buffer (bytes)" },
+            { key: "rebuild_mmap_cache", label: "Force rebuild of memory-mapped cache", full: true }
+        ]
+    },
+    {
+        id: "instrument-matching", title: "Instrument geometry & matching",
+        description: "Control diffraction geometry and scoring parameters.",
+        fields: [
+            { key: "wavelength", label: "Wavelength (Å)" },
+            { key: "two_theta_tolerance", label: "2θ tolerance (degrees)" },
+            { key: "subclass_count", label: "Subclass strata" },
+            { key: "top_n", label: "Top matches" },
+            { key: "intensity_match_threshold", label: "Intensity threshold" },
+            { key: "intensity_quality_near", label: "Intensity quality (near)" },
+            { key: "intensity_quality_floor", label: "Intensity quality (floor)" },
+            { key: "intensity_quality_decay", label: "Intensity quality decay" },
+            { key: "missing_peak_penalty", label: "Missing-peak penalty" }
+        ]
+    },
+    {
+        id: "subclass-guards", title: "Subclass guards",
+        description: "Adjust weighting and unexplained-peak penalties.",
+        fields: [
+            { key: "subclass_max_share", label: "Maximum subclass share" },
+            { key: "extra_peak_penalty", label: "Unexplained-peak penalty" },
+            { key: "extra_peak_min_intensity", label: "Minimum simulated intensity" },
+            { key: "shared_peak_credit", label: "Shared peak credit" }
+        ]
+    },
+    {
+        id: "composition-settings", title: "Composition",
+        description: "Filter candidates and request known or guessed compositions.",
+        fields: [
+            { key: "excluded_elements", label: "Excluded elements", full: true },
+            { key: "target_composition_known", label: "Known target composition" },
+            { key: "target_composition", label: "Target formula" },
+            { key: "compositional_guess_enabled", label: "Enable compositional guess" },
+            { key: "compositional_guess_composition", label: "Guess formula" }
+        ]
+    },
+    {
+        id: "perturbation", title: "Perturbation",
+        description: "Compare runs with controlled shifts in 2θ.",
+        fields: [
+            { key: "perturbation_enabled", label: "Enable perturbation experiments" },
+            { key: "perturbation_range", label: "Maximum 2θ shift (± degrees)" },
+            { key: "perturbation_count", label: "Number of runs" }
+        ]
+    },
+    {
+        id: "output-paths", title: "Output paths",
+        description: "Set the destinations for graphical and CSV reports.",
+        fields: [
+            { key: "output_figure", label: "Output PNG", full: true, note: "Blank saves the figure alongside the experiment." },
+            { key: "output_matchlist", label: "Output CSV", full: true, note: "Blank saves the match list alongside the experiment." }
+        ]
+    }
 ];
-let initial, offset=0, selected=null, selectedName="", generation=-1, runCount=-1, runStatus="idle", displayed=null;
-let fileTarget="", fileKind="", directoryData, pageSize=100, pollTimer;
-const el = (tag, cls, text) => { const node=document.createElement(tag); if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node; };
-function tab(name){for(const b of document.querySelectorAll("[data-tab]"))b.classList.toggle("active",b.dataset.tab===name);for(const p of document.querySelectorAll(".panel"))p.hidden=p.id!==name}
-for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>tab(b.dataset.tab);
-function button(text, fn, title){const b=el("button","",text);b.type="button";b.onclick=fn;if(title)b.title=title;return b}
-function makeFields(){
- $("fields").replaceChildren();
- for(const [title,fields] of groups){
-  const box=el("div","fieldgroup"),grid=el("div","fieldgrid");box.append(el("h3","",title),grid);
-  for(const [key,label,kind] of fields){
-   const value=key in initial.match?initial.match[key]:initial.desktop[key], wrapper=el("label","field"),input=el("input");
-   input.id=key; input.dataset.valueType=typeof value; input.value=value??"";
-   if(typeof value==="boolean"){wrapper.classList.add("checkbox");input.type="checkbox";input.checked=value;wrapper.append(input,el("span","",label))}
-   else {
-    if(typeof value==="number"){input.type="number";input.step=Number.isInteger(value)&&["nproc","ranges_per_process","extraction_buffer_size","subclass_count","top_n","perturbation_count"].includes(key)?"1":"any"}
-    wrapper.append(el("span","",label));
-    if(kind){wrapper.classList.add("full");const row=el("div","pathrow");row.append(input,button("Browse",()=>browse(key,kind)),button("▶",()=>discover([key]),"Find Path in Your Computer"));const status=el("small");status.id=key+"-status";wrapper.append(row,status)}
-    else {if(["mmap_dir","output_figure","output_matchlist"].includes(key))wrapper.classList.add("full");wrapper.append(input)}
-   }
-   grid.append(wrapper);
-  }
-  $("fields").append(box);
- }
- $("experimental_file").value=initial.desktop.experimental_file;
- $("xaxis").value=initial.desktop.x_axis_mode;$("yaxis").value=initial.desktop.y_axis_mode;$("target-search").value=initial.desktop.target_search;
+const integerFields = new Set(["nproc", "ranges_per_process", "extraction_buffer_size", "subclass_count", "top_n", "perturbation_count"]);
+// Render returned peak traces locally with the original axis and intensity data.
+function renderDiffraction(canvas, trace) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx)
+        return;
+    const w = Math.max(300, canvas.clientWidth || 1100);
+    const h = w < 650 ? 398 : 480;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    let min = Infinity, max = -Infinity;
+    for (const series of [trace.simulated, trace.experimental]) {
+        for (const x of series.x) {
+            if (!Number.isFinite(x))
+                continue;
+            min = Math.min(min, x);
+            max = Math.max(max, x);
+        }
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max))
+        return;
+    if (min === max) {
+        min -= 1;
+        max += 1;
+    }
+    const pad = (max - min) * .025;
+    min -= pad;
+    max += pad;
+    const left = w < 650 ? 55 : 70;
+    const right = w - 21;
+    const graphHeight = (h - 128) / 2;
+    const xPixel = (v) => left + (right - left) * (v - min) / (max - min);
+    const plots = [
+        { key: "simulated", label: "Simulated pattern", color: "#175eac" },
+        { key: "experimental", label: "Experimental pattern", color: "#16806c" }
+    ];
+    for (const [index, { key, label, color }] of plots.entries()) {
+        const top = 36 + index * (graphHeight + 46);
+        const base = top + graphHeight;
+        ctx.fillStyle = color;
+        ctx.fillRect(left, top - 22, 12, 3);
+        ctx.font = "600 13px system-ui, sans-serif";
+        ctx.fillStyle = "#34475a";
+        ctx.fillText(label, left + 19, top - 15);
+        ctx.font = "11px system-ui, sans-serif";
+        ctx.textAlign = "right";
+        for (const y of [0, 25, 50, 75, 100]) {
+            const yy = base - y * graphHeight / 105;
+            ctx.strokeStyle = "#e4eaf0";
+            ctx.beginPath();
+            ctx.moveTo(left, yy);
+            ctx.lineTo(right, yy);
+            ctx.stroke();
+            ctx.fillStyle = "#637589";
+            ctx.fillText(String(y), left - 8, yy + 4);
+        }
+        ctx.textAlign = "left";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        const series = trace[key];
+        for (let i = 0; i < series.x.length; i++) {
+            const x = series.x[i], y = series.y[i];
+            if (!Number.isFinite(x) || !Number.isFinite(y))
+                continue;
+            ctx.moveTo(xPixel(x), base);
+            ctx.lineTo(xPixel(x), base - y * graphHeight / 105);
+        }
+        ctx.stroke();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "#aebdcb";
+        ctx.beginPath();
+        ctx.moveTo(left, top);
+        ctx.lineTo(left, base);
+        ctx.lineTo(right, base);
+        ctx.stroke();
+        if (index === 1) {
+            ctx.fillStyle = "#637589";
+            ctx.textAlign = "center";
+            const ticks = w < 650 ? 4 : 7;
+            for (let i = 0; i <= ticks; i++) {
+                const v = min + (max - min) * i / ticks;
+                ctx.fillText(v.toFixed(2), xPixel(v), base + 18);
+            }
+            ctx.font = "600 12px system-ui, sans-serif";
+            ctx.fillText(trace.x_label, left + (right - left) / 2, base + 37);
+            ctx.textAlign = "left";
+        }
+    }
+    ctx.save();
+    ctx.translate(12, (h - 15) / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = "#637589";
+    ctx.font = "600 12px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(trace.y_label, 0, 0);
+    ctx.restore();
 }
-async function discover(keys){
- const snapshot=Object.fromEntries(keys.map(key=>[key,$(key).value]));
- for(const key of keys)$(key+"-status").textContent="Finding path…";
- try{
-  const found=await api("discover",snapshot);
-  for(const key of keys){if($(key).value!==snapshot[key]){$(key+"-status").textContent="Path edited manually";continue}
-   if(found[key].path)$(key).value=found[key].path;$(key+"-status").textContent=found[key].message}
- }catch(e){for(const key of keys)$(key+"-status").textContent=e.message}
+// Local UI controller. All calculations and filesystem access stay in Python.
+function byId(id) {
+    const node = document.getElementById(id);
+    if (!node)
+        throw new Error("Missing interface element: " + id);
+    return node;
 }
-function collect(){
- const match={};for(const key of Object.keys(initial.match)){
-   const node=$(key);if(!node){match[key]=initial.match[key];continue}
-   const type=node.dataset.valueType;
-   if(type==="boolean")match[key]=node.checked;
-   else if(type==="number") {if(node.value.trim()==="")throw new Error(key+" is required");match[key]=Number(node.value)}
-   else match[key]=node.value;
- }
- const desktop={experimental_file:$("experimental_file").value,output_figure:$("output_figure").value,output_matchlist:$("output_matchlist").value,x_axis_mode:$("xaxis").value,y_axis_mode:$("yaxis").value};
- return {match,desktop};
+const input = (id) => byId(id);
+const select = (id) => byId(id);
+const btn = (id) => byId(id);
+const dialog = () => byId("file-dialog");
+function element(tag, cls = "", text) {
+    const node = document.createElement(tag);
+    if (cls)
+        node.className = cls;
+    if (text !== undefined)
+        node.textContent = text;
+    return node;
 }
-async function browse(key,kind){
- fileTarget=key;fileKind=kind;$("file-dialog").showModal();
- const path=$(key).value; // Server resolves the project root by default.
- await directory(path ? path.replace(/[\\/][^\\/]*$/, "") : "").catch(()=>directory(""));
+function makeButton(text, click, title) {
+    const button = element("button", "", text);
+    button.type = "button";
+    button.onclick = click;
+    if (title) {
+        button.title = title;
+        button.setAttribute("aria-label", title);
+    }
+    return button;
 }
-async function directory(path){
- const data=await api("files?"+new URLSearchParams({path,kind:fileKind}));directoryData=data;$("directory").value=data.path;
- const entries=$("directory-entries");entries.replaceChildren();
- for(const item of data.entries)entries.append(button((item.directory?"📁 ":"  ")+item.name,async()=>{if(item.directory){try{await directory(item.path)}catch(e){message(e.message)}}else{$(fileTarget).value=item.path;$("file-dialog").close()}}));
- if(!data.entries.length)entries.append(el("p","","No matching files in this directory."));
+function message(text, kind = "error") {
+    const node = byId("message");
+    node.textContent = text;
+    node.dataset.kind = kind;
+    node.hidden = !text;
 }
-$("close-dialog").onclick=()=>$("file-dialog").close();
-$("open-directory").onclick=()=>directory($("directory").value).catch(e=>message(e.message));
-for(const key of ["parent","home","root"])$(key).onclick=()=>directory(directoryData?.[key]||"").catch(e=>message(e.message));
-for(const b of document.querySelectorAll("[data-browse]"))b.onclick=()=>browse(b.dataset.browse,b.dataset.kind).catch(e=>message(e.message));
-$("reset").onclick=()=>{makeFields();discover(["cache_file",...(initial.match.composition_file?["composition_file"]:[])])};
-$("run").onclick=async()=>{
- message("");$("run").disabled=true;
- try{await api("start",collect());selected=null;displayed=null;tab("results");await poll()}
- catch(e){message(e.message);$("run").disabled=false}
+function directoryMessage(text) {
+    const node = byId("directory-message");
+    node.textContent = text;
+    node.hidden = !text;
+}
+function showError(error) { message(errorMessage(error)); }
+let initial;
+let activeTab = "settings";
+let offset = 0;
+let selected = null;
+let selectedName = "";
+let generation = -1;
+let runCount = -1;
+let activeRuns = [];
+let runState = "idle";
+let displayed = null;
+let fileTarget = "";
+let fileKind = "experimental";
+let directoryData;
+let startInFlight = false;
+let pollInFlight;
+let rowsRequest = 0;
+let plotRequest = 0;
+let directoryRequest = 0;
+let fieldsVersion = 0;
+const discoveryVersions = { cache_file: 0, composition_file: 0 };
+const pageSize = 100;
+const groupLinks = new Map();
+function tab(name) {
+    activeTab = name;
+    for (const button of document.querySelectorAll("[data-tab]")) {
+        const current = button.dataset.tab === name;
+        button.classList.toggle("active", current);
+        if (current)
+            button.setAttribute("aria-current", "page");
+        else
+            button.removeAttribute("aria-current");
+    }
+    for (const panel of document.querySelectorAll(".panel")) {
+        panel.hidden = panel.id !== name;
+    }
+    if (name === "results")
+        draw(displayed);
+}
+for (const button of document.querySelectorAll("[data-tab]")) {
+    button.onclick = () => tab(button.dataset.tab ?? "settings");
+}
+byId("home-link").onclick = event => {
+    event.preventDefault();
+    tab("settings");
+    window.scrollTo({ top: 0, behavior: "auto" });
 };
-async function poll(){
- const status=await api("status");
- $("run").disabled=status.state==="running";$("status").textContent=status.state==="running"?`Run ${status.progress[0]}/${status.progress[1]} · ${status.progress[2]}/${status.progress[3]}`:status.state==="done"?"Complete":status.state==="error"?"Failed":"Ready";
- const [run,total,done,steps]=status.progress;$("progress").value=status.state==="done"?100:(total?100*((run-1)+(steps?done/steps:0))/total:0);
- $("logs").textContent=status.logs.join("\n")||"No matching run yet.";
- if(status.error&&runStatus!==status.state)message(status.error);
- const reset=status.generation!==generation;
- if(reset||runCount!==status.runs.length){
-  const previous=$("runs").value;generation=status.generation;runCount=status.runs.length;
-  $("runs").replaceChildren();
-  for(const r of status.runs){const option=el("option","",`Run ${r.id+1} · ${r.shift.toFixed(4)}°`);option.value=r.id;$("runs").append(option)}
-  if(!reset&&previous!==""&&status.runs[Number(previous)])$("runs").value=previous;
-  else {selected=null;offset=0;}
-  if(status.runs.length)await showRows(!reset&&selected!==null);else{$("rows").replaceChildren();$("page").textContent="No results";draw(null)}
- }
- const r=status.runs[Number($("runs").value)];
- $("run-summary").textContent=r?`${r.structures.toLocaleString()} / ${r.total_structures.toLocaleString()} structures · ${r.seconds.toFixed(2)} s`:"";
- runStatus=status.state;
+function highlightGroup(id) {
+    for (const [key, link] of groupLinks) {
+        const active = id === key;
+        link.classList.toggle("active", active);
+        if (active)
+            link.setAttribute("aria-current", "location");
+        else
+            link.removeAttribute("aria-current");
+    }
 }
-async function showRows(keep=false){
- if(!$("runs").options.length)return;
- const run=$("runs").value,kind=$("kind").value;
- const data=await api("rows?"+new URLSearchParams({run,kind,offset:String(offset),limit:String(pageSize)}));
- if(run!==$("runs").value||kind!==$("kind").value)return;
- const rows=$("rows");rows.replaceChildren();
- for(const r of data.rows){const tr=el("tr");tr.dataset.index=r.structure_index;
-  const values=[r.rank??"—",r.display_id,r.composition??initial.match.target_composition,r.score===null||r.score===undefined?"—":r.score.toFixed(6),r.percentile===undefined?"—":r.percentile.toFixed(2)+"%"];
-  for(const value of values)tr.append(el("td","",String(value)));
-  tr.onclick=()=>selectRow(r.structure_index,r.display_id).catch(e=>message(e.message));
-  if(selected===r.structure_index)tr.classList.add("selected");rows.append(tr)}
- $("page").textContent=data.total?`${offset+1}–${Math.min(offset+pageSize,data.total)} of ${data.total.toLocaleString()}`:"No results";
- $("previous").disabled=offset===0;$("next").disabled=offset+pageSize>=data.total;
- if(!keep&&data.rows.length)await selectRow(data.rows[0].structure_index,data.rows[0].display_id);
- if(!data.rows.length&&!keep){selected=null;draw(null)}
+function updateGroupHighlight() {
+    if (activeTab !== "settings")
+        return;
+    let current = fieldGroups[0].id;
+    for (const group of fieldGroups) {
+        const node = document.getElementById(group.id);
+        if (node && node.getBoundingClientRect().top <= 145)
+            current = group.id;
+    }
+    highlightGroup(current);
 }
-async function selectRow(index,name){
- selected=index;selectedName=name;const run=$("runs").value;
- for(const row of $("rows").children)row.classList.toggle("selected",Number(row.dataset.index)===index);
- const trace=await api("plot?"+new URLSearchParams({run,index:String(index),x:$("xaxis").value,y:$("yaxis").value}));
- if(selected===index&&$("runs").value===run){displayed=trace;$("plot-title").textContent=name+" · simulated vs experimental";draw(trace)}
+window.addEventListener("scroll", updateGroupHighlight, { passive: true });
+function makeFields() {
+    fieldsVersion += 1;
+    const fields = byId("fields"), sectionNav = byId("section-nav");
+    fields.replaceChildren();
+    sectionNav.replaceChildren();
+    groupLinks.clear();
+    for (const group of fieldGroups) {
+        const section = element("section", "fieldgroup");
+        section.id = group.id;
+        const heading = element("h3", "", group.title);
+        heading.id = group.id + "-title";
+        section.setAttribute("aria-labelledby", heading.id);
+        const header = element("div", "card-header"), title = element("div");
+        title.append(heading, element("p", "", group.description));
+        header.append(title);
+        const grid = element("div", "fieldgrid");
+        section.append(header, grid);
+        fields.append(section);
+        const anchor = element("a", "", group.title);
+        anchor.href = "#" + group.id;
+        anchor.onclick = event => {
+            event.preventDefault();
+            highlightGroup(group.id);
+            section.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        };
+        groupLinks.set(group.id, anchor);
+        sectionNav.append(anchor);
+        for (const field of group.fields) {
+            const { key, label, fileKind: kind, note, full } = field;
+            const value = key in initial.match
+                ? initial.match[key]
+                : initial.desktop[key];
+            const wrapper = element("div", "field");
+            if (full)
+                wrapper.classList.add("full");
+            const node = element("input");
+            node.id = key;
+            node.dataset.valueType = typeof value;
+            node.autocomplete = "off";
+            node.value = value === null || value === undefined ? "" : String(value);
+            const fieldLabel = element("label", "field-label", label);
+            fieldLabel.htmlFor = key;
+            if (typeof value === "boolean") {
+                node.type = "checkbox";
+                node.checked = value;
+                const toggle = element("label", "switch-field");
+                toggle.htmlFor = key;
+                toggle.append(node, element("span", "", label));
+                wrapper.append(toggle);
+            }
+            else {
+                if (typeof value === "number") {
+                    node.type = "number";
+                    node.step = integerFields.has(key) ? "1" : "any";
+                }
+                else {
+                    node.type = "text";
+                }
+                wrapper.append(fieldLabel);
+                if (kind) {
+                    node.classList.add("path-field");
+                    const row = element("div", "pathrow");
+                    const browseButton = makeButton("Browse", () => void browse(key, kind).catch(showError));
+                    browseButton.setAttribute("aria-label", "Browse " + label);
+                    const findButton = makeButton("▶", () => void discover([key]), "Find Path in Your Computer");
+                    findButton.classList.add("find-button");
+                    findButton.setAttribute("aria-label", "Find Path in Your Computer: " + label);
+                    findButton.id = key + "-find";
+                    row.append(node, browseButton, findButton);
+                    const status = element("small");
+                    status.id = key + "-status";
+                    status.setAttribute("aria-live", "polite");
+                    node.setAttribute("aria-describedby", status.id);
+                    wrapper.append(row, status);
+                }
+                else {
+                    if (key === "mmap_dir" || key.startsWith("output_"))
+                        node.classList.add("path-field");
+                    wrapper.append(node);
+                }
+                if (note) {
+                    const hint = element("small", "", note);
+                    hint.id = key + "-hint";
+                    node.setAttribute("aria-describedby", hint.id);
+                    wrapper.append(hint);
+                }
+            }
+            grid.append(wrapper);
+        }
+    }
+    highlightGroup(fieldGroups[0].id);
+    input("experimental_file").value = initial.desktop.experimental_file;
+    select("xaxis").value = initial.desktop.x_axis_mode;
+    select("yaxis").value = initial.desktop.y_axis_mode;
+    input("target-search").value = initial.desktop.target_search;
 }
-function draw(trace){
- const canvas=$("plot"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;
- ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);if(!trace)return;
- let min=Infinity,max=-Infinity;for(const series of [trace.simulated,trace.experimental])for(const x of series.x){min=Math.min(min,x);max=Math.max(max,x)}
- if(!Number.isFinite(min))return;if(max===min){min-=1;max+=1}const pad=(max-min)*.02;min-=pad;max+=pad;
- const left=74,right=w-28,graphHeight=170,x=v=>left+(right-left)*(v-min)/(max-min);
- for(const [index,key,color] of [[0,"simulated","#2463c3"],[1,"experimental","#008578"]]){
-  const top=40+index*235,base=top+graphHeight;ctx.font="16px system-ui";ctx.fillStyle="#2e455c";ctx.fillText(key[0].toUpperCase()+key.slice(1),left,top-13);
-  ctx.font="13px system-ui";for(const y of [0,25,50,75,100]){const yy=base-y*graphHeight/105;ctx.strokeStyle="#e3e9ee";ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(right,yy);ctx.stroke();ctx.fillStyle="#586b7d";ctx.fillText(String(y),left-33,yy+4)}
-  ctx.strokeStyle=color;ctx.lineWidth=1.3;ctx.beginPath();const s=trace[key];for(let i=0;i<s.x.length;i++){ctx.moveTo(x(s.x[i]),base);ctx.lineTo(x(s.x[i]),base-s.y[i]*graphHeight/105)}ctx.stroke();ctx.lineWidth=1;
-  ctx.strokeStyle="#8190a1";ctx.beginPath();ctx.moveTo(left,top);ctx.lineTo(left,base);ctx.lineTo(right,base);ctx.stroke();
-  if(index===1){for(let i=0;i<=7;i++){const v=min+(max-min)*i/7;ctx.fillText(v.toFixed(2),x(v)-15,base+20)}ctx.fillText(trace.x_label,w/2-40,base+45)}
- }
- ctx.save();ctx.translate(16,h/2);ctx.rotate(-Math.PI/2);ctx.fillStyle="#586b7d";ctx.fillText(trace.y_label,-40,0);ctx.restore();
+async function discover(keys) {
+    const snapshot = {};
+    const version = fieldsVersion;
+    const requestVersions = {};
+    for (const key of keys) {
+        snapshot[key] = input(key).value;
+        requestVersions[key] = ++discoveryVersions[key];
+        const status = byId(key + "-status");
+        status.textContent = "Finding path…";
+        delete status.dataset.found;
+        btn(key + "-find").disabled = true;
+    }
+    const relevant = (key) => fieldsVersion === version && discoveryVersions[key] === requestVersions[key];
+    try {
+        const found = await api("discover", snapshot);
+        for (const key of keys) {
+            if (!relevant(key))
+                continue;
+            const status = byId(key + "-status");
+            if (input(key).value !== snapshot[key]) {
+                status.textContent = "Path edited manually";
+                continue;
+            }
+            const match = found[key];
+            if (!match)
+                continue;
+            if (match.path)
+                input(key).value = match.path;
+            status.textContent = match.message;
+            status.dataset.found = String(Boolean(match.path));
+        }
+    }
+    catch (error) {
+        for (const key of keys) {
+            if (relevant(key)) {
+                byId(key + "-status").textContent = errorMessage(error);
+                byId(key + "-status").dataset.found = "false";
+            }
+        }
+    }
+    finally {
+        for (const key of keys)
+            if (relevant(key))
+                btn(key + "-find").disabled = false;
+    }
 }
-$("runs").onchange=$("kind").onchange=()=>{offset=0;selected=null;showRows().catch(e=>message(e.message))};
-$("previous").onclick=()=>{offset=Math.max(0,offset-pageSize);showRows().catch(e=>message(e.message))};
-$("next").onclick=()=>{offset+=pageSize;showRows().catch(e=>message(e.message))};
-$("xaxis").onchange=$("yaxis").onchange=()=>{if(selected!==null)selectRow(selected,selectedName).catch(e=>message(e.message))};
-$("search").onclick=async()=>{
- try{const r=await api("search?"+new URLSearchParams({formula:$("target-search").value}));$("search-summary").textContent=`${r.formula}: ${r.total} matches · ${r.unique} unique structures · ${r.runs} runs`;const box=$("search-hits");box.replaceChildren();for(const hit of r.hits)box.append(button(`Run ${hit.run+1}: ${hit.display_id}`,()=>{$("runs").value=hit.run;offset=0;showRows(true).then(()=>selectRow(hit.structure_index,hit.display_id)).catch(e=>message(e.message))}))}catch(e){message(e.message)}
+function discoverDefaults() {
+    const keys = ["cache_file"];
+    if (initial.match.composition_file)
+        keys.push("composition_file");
+    void discover(keys);
+}
+function collect() {
+    const match = {};
+    for (const key of Object.keys(initial.match)) {
+        const node = document.getElementById(key);
+        if (!node) {
+            match[key] = initial.match[key];
+            continue;
+        }
+        const type = node.dataset.valueType;
+        if (type === "boolean")
+            match[key] = node.checked;
+        else if (type === "number") {
+            if (!node.value.trim() || !Number.isFinite(Number(node.value))) {
+                throw new Error(key.replace(/_/g, " ") + " requires a number");
+            }
+            match[key] = Number(node.value);
+        }
+        else
+            match[key] = node.value;
+    }
+    return { match, desktop: {
+            experimental_file: input("experimental_file").value,
+            output_figure: input("output_figure").value,
+            output_matchlist: input("output_matchlist").value,
+            x_axis_mode: select("xaxis").value,
+            y_axis_mode: select("yaxis").value
+        } };
+}
+async function browse(key, kind) {
+    fileTarget = key;
+    fileKind = kind;
+    directoryData = undefined;
+    directoryMessage("");
+    byId("directory-entries").replaceChildren(element("p", "", "Loading directory…"));
+    dialog().showModal();
+    const path = input(key).value;
+    const parent = path ? path.replace(/[\\/][^\\/]*$/, "") : "";
+    try {
+        await directory(parent);
+    }
+    catch {
+        await directory("").catch(error => directoryMessage(errorMessage(error)));
+    }
+}
+async function directory(path) {
+    const request = ++directoryRequest;
+    directoryMessage("");
+    const data = await api(query("files", { path, kind: fileKind }));
+    if (request !== directoryRequest || !dialog().open)
+        return;
+    directoryData = data;
+    input("directory").value = data.path;
+    const entries = byId("directory-entries");
+    entries.replaceChildren();
+    for (const item of data.entries) {
+        const file = makeButton("", () => {
+            if (item.directory) {
+                void directory(item.path).catch(error => directoryMessage(errorMessage(error)));
+            }
+            else {
+                input(fileTarget).value = item.path;
+                dialog().close();
+            }
+        });
+        file.append(element("span", "file-indicator", item.directory ? "▱" : "▤"), element("span", "", item.name));
+        file.setAttribute("aria-label", (item.directory ? "Open directory " : "Select file ") + item.name);
+        entries.append(file);
+    }
+    if (!data.entries.length)
+        entries.append(element("p", "", "No matching files in this directory."));
+}
+btn("close-dialog").onclick = () => dialog().close();
+dialog().addEventListener("close", () => { directoryRequest += 1; });
+function navigateDirectory(path) {
+    void directory(path).catch(error => directoryMessage(errorMessage(error)));
+}
+btn("open-directory").onclick = () => navigateDirectory(input("directory").value);
+input("directory").addEventListener("keydown", event => {
+    if (event.key === "Enter")
+        navigateDirectory(input("directory").value);
+});
+for (const key of ["parent", "home", "root"]) {
+    btn(key).onclick = () => navigateDirectory(directoryData?.[key] ?? "");
+}
+for (const button of document.querySelectorAll("[data-browse]")) {
+    button.onclick = () => void browse(button.dataset.browse ?? "", button.dataset.kind).catch(showError);
+}
+btn("reset").onclick = () => {
+    makeFields();
+    discoverDefaults();
+    if (selected !== null)
+        void selectRow(selected, selectedName).catch(showError);
 };
-async function save(kind){
- if(!$("runs").options.length)throw new Error("No result to save");
- const payload={run:Number($("runs").value),kind,path:$(kind==="figure"?"output_figure":"output_matchlist").value,x_mode:$("xaxis").value,y_mode:$("yaxis").value};if(selected!==null)payload.index=selected;
- const data=await api("save",payload);message("Saved: "+data.path);
+btn("run").onclick = async () => {
+    if (startInFlight || isMatching())
+        return;
+    message("");
+    startInFlight = true;
+    btn("run").disabled = true;
+    try {
+        const started = await api("start", collect());
+        runState = started.state;
+        selected = null;
+        displayed = null;
+        tab("results");
+        if (pollInFlight)
+            await pollInFlight;
+        await poll();
+    }
+    catch (error) {
+        showError(error);
+    }
+    finally {
+        startInFlight = false;
+        btn("run").disabled = isMatching();
+    }
+};
+function draw(trace) {
+    const canvas = byId("plot");
+    canvas.hidden = !trace;
+    byId("empty-plot").hidden = Boolean(trace);
+    if (trace && activeTab === "results")
+        renderDiffraction(canvas, trace);
 }
-$("save-csv").onclick=()=>save("csv").catch(e=>message(e.message));$("save-figure").onclick=()=>save("figure").catch(e=>message(e.message));
-(async()=>{try{initial=await api("config");makeFields();await poll();discover(["cache_file",...(initial.match.composition_file?["composition_file"]:[])]);const tick=async()=>{try{await poll()}catch(e){message(e.message)}finally{pollTimer=setTimeout(tick,800)}};pollTimer=setTimeout(tick,800)}catch(e){message(e.message)}})();
+function clearPlot() {
+    plotRequest += 1;
+    selected = null;
+    displayed = null;
+    selectedName = "";
+    byId("plot-title").textContent = "Select a result to compare patterns.";
+    draw(null);
+    updateFigureAvailability();
+}
+function updateFigureAvailability() {
+    const run = activeRuns.find(r => String(r.id) === select("runs").value);
+    btn("save-figure").disabled = selected === null && !(run && run.top > 0);
+}
+function clearSearch() {
+    byId("search-summary").textContent = "";
+    byId("search-hits").replaceChildren();
+}
+function setEmptyResults(text, detail) {
+    const empty = byId("empty-results");
+    const title = empty.querySelector("strong");
+    const body = empty.querySelector("p");
+    if (title)
+        title.textContent = text;
+    if (body)
+        body.textContent = detail;
+    empty.hidden = false;
+    byId("rows").replaceChildren();
+}
+function isMatching() { return runState === "running"; }
+function poll() {
+    if (pollInFlight)
+        return pollInFlight;
+    pollInFlight = updateStatus().finally(() => { pollInFlight = undefined; });
+    return pollInFlight;
+}
+async function updateStatus() {
+    const status = await api("status");
+    btn("run").disabled = startInFlight || status.state === "running";
+    byId("status").textContent = status.state === "running"
+        ? `Run ${status.progress[0]}/${status.progress[1]} · ${status.progress[2]}/${status.progress[3]}`
+        : status.state === "done" ? "Complete" : status.state === "error" ? "Failed" : "Ready";
+    byId("run-dot").dataset.state = status.state;
+    const [run, total, done, steps] = status.progress;
+    const percent = Math.min(100, Math.max(0, status.state === "done" ? 100 : total ? 100 * ((run - 1) + (steps ? done / steps : 0)) / total : 0));
+    byId("progress").value = percent;
+    byId("progress-value").textContent = Math.round(percent) + "%";
+    const logs = byId("logs");
+    const text = status.logs.join("\n") || "No matching run yet.";
+    if (logs.textContent !== text)
+        logs.textContent = text;
+    if (status.error && runState !== status.state)
+        message(status.error);
+    runState = status.state;
+    activeRuns = status.runs;
+    const reset = status.generation !== generation;
+    if (reset || runCount !== status.runs.length) {
+        const previous = select("runs").value;
+        generation = status.generation;
+        runCount = status.runs.length;
+        if (reset) {
+            clearSearch();
+            clearPlot();
+            rowsRequest += 1;
+            offset = 0;
+        }
+        const runSelect = select("runs");
+        runSelect.replaceChildren();
+        for (const r of status.runs) {
+            const option = element("option", "", `Run ${r.id + 1} · ${r.shift.toFixed(4)}°`);
+            option.value = String(r.id);
+            runSelect.append(option);
+        }
+        if (!reset && previous !== "" && status.runs[Number(previous)])
+            runSelect.value = previous;
+        else {
+            clearPlot();
+            offset = 0;
+        }
+        runSelect.disabled = !status.runs.length;
+        updateFigureAvailability();
+        btn("save-csv").disabled = !status.runs.length;
+        btn("search").disabled = !status.runs.length;
+        if (status.runs.length)
+            await showRows(!reset && selected !== null);
+        else {
+            setEmptyResults(status.state === "running" ? "Matching in progress" : "No matching results yet", status.state === "running" ? "Candidate structures appear when a run completes." : "Choose an experimental pattern and run matching to populate the table.");
+            byId("page").textContent = "No results";
+            btn("previous").disabled = true;
+            btn("next").disabled = true;
+            clearPlot();
+        }
+    }
+    const r = status.runs[Number(select("runs").value)];
+    byId("run-summary").textContent = r
+        ? `${r.structures.toLocaleString()} / ${r.total_structures.toLocaleString()} structures · ${r.seconds.toFixed(2)} s`
+        : status.state === "running" ? "The local engine is matching structures." : "Run a match to explore candidate structures.";
+}
+async function showRows(keep = false) {
+    if (!select("runs").options.length)
+        return;
+    const run = select("runs").value, kind = select("kind").value;
+    const request = ++rowsRequest;
+    const requestedOffset = offset;
+    const data = await api(query("rows", { run, kind, offset: requestedOffset, limit: pageSize }));
+    if (request !== rowsRequest || run !== select("runs").value || kind !== select("kind").value)
+        return;
+    const rows = byId("rows");
+    rows.replaceChildren();
+    byId("empty-results").hidden = Boolean(data.rows.length);
+    for (const result of data.rows) {
+        const tr = element("tr");
+        tr.dataset.index = String(result.structure_index);
+        tr.tabIndex = 0;
+        const values = [
+            result.rank ?? "—", result.display_id,
+            result.composition ?? initial.match.target_composition ?? "—",
+            result.score == null ? "—" : result.score.toFixed(6),
+            result.percentile === undefined ? "—" : result.percentile.toFixed(2) + "%"
+        ];
+        for (const value of values)
+            tr.append(element("td", "", String(value)));
+        tr.title = result.full_name;
+        const choose = () => void selectRow(result.structure_index, result.display_id).catch(showError);
+        tr.onclick = choose;
+        tr.onkeydown = event => {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                choose();
+            }
+        };
+        tr.classList.toggle("selected", selected === result.structure_index);
+        tr.setAttribute("aria-selected", String(selected === result.structure_index));
+        rows.append(tr);
+    }
+    byId("page").textContent = data.total
+        ? `${requestedOffset + 1}–${Math.min(requestedOffset + pageSize, data.total)} of ${data.total.toLocaleString()}`
+        : "No results";
+    btn("previous").disabled = requestedOffset === 0;
+    btn("next").disabled = requestedOffset + pageSize >= data.total;
+    if (!keep && data.rows.length)
+        await selectRow(data.rows[0].structure_index, data.rows[0].display_id);
+    if (!data.rows.length) {
+        setEmptyResults("No structures in this result set", "Choose another result type or perturbation run.");
+        if (!keep)
+            clearPlot();
+    }
+}
+async function selectRow(index, name) {
+    selected = index;
+    selectedName = name;
+    const run = select("runs").value;
+    const request = ++plotRequest;
+    for (const row of byId("rows").querySelectorAll("tr")) {
+        const active = Number(row.dataset.index) === index;
+        row.classList.toggle("selected", active);
+        row.setAttribute("aria-selected", String(active));
+    }
+    const trace = await api(query("plot", {
+        run, index, x: select("xaxis").value, y: select("yaxis").value
+    }));
+    if (request === plotRequest && selected === index && select("runs").value === run) {
+        displayed = trace;
+        byId("plot-title").textContent = name + " · simulated vs experimental";
+        draw(trace);
+        updateFigureAvailability();
+    }
+}
+select("runs").onchange = select("kind").onchange = () => {
+    offset = 0;
+    clearPlot();
+    void showRows().catch(showError);
+};
+btn("previous").onclick = () => {
+    offset = Math.max(0, offset - pageSize);
+    void showRows().catch(showError);
+};
+btn("next").onclick = () => {
+    offset += pageSize;
+    void showRows().catch(showError);
+};
+select("xaxis").onchange = select("yaxis").onchange = () => {
+    if (selected !== null)
+        void selectRow(selected, selectedName).catch(showError);
+};
+window.addEventListener("resize", () => {
+    if (displayed && activeTab === "results")
+        draw(displayed);
+});
+async function searchComposition() {
+    try {
+        const result = await api(query("search", { formula: input("target-search").value }));
+        byId("search-summary").textContent = `${result.formula}: ${result.total} matches · ${result.unique} unique structures · ${result.runs} runs`;
+        const box = byId("search-hits");
+        box.replaceChildren();
+        for (const hit of result.hits) {
+            box.append(makeButton(`Run ${hit.run + 1}: ${hit.display_id}`, () => {
+                select("runs").value = String(hit.run);
+                offset = 0;
+                void showRows(true).then(() => selectRow(hit.structure_index, hit.display_id)).catch(showError);
+            }));
+        }
+    }
+    catch (error) {
+        showError(error);
+    }
+}
+btn("search").onclick = () => void searchComposition();
+input("target-search").addEventListener("keydown", event => {
+    if (event.key === "Enter" && !btn("search").disabled)
+        void searchComposition();
+});
+async function save(kind) {
+    if (!select("runs").options.length)
+        throw new Error("No result to save");
+    const payload = {
+        run: Number(select("runs").value),
+        kind,
+        path: input(kind === "figure" ? "output_figure" : "output_matchlist").value,
+        x_mode: select("xaxis").value,
+        y_mode: select("yaxis").value
+    };
+    if (selected !== null)
+        payload.index = selected;
+    const result = await api("save", payload);
+    message("Saved: " + result.path, "success");
+}
+btn("save-csv").onclick = () => void save("csv").catch(showError);
+btn("save-figure").onclick = () => void save("figure").catch(showError);
+async function initialize() {
+    try {
+        initial = await api("config");
+        makeFields();
+        btn("reset").disabled = false;
+        if (initial.warnings.length)
+            message(initial.warnings.join("\n"));
+        await poll();
+        discoverDefaults();
+        const tick = async () => {
+            try {
+                await poll();
+            }
+            catch (error) {
+                showError(error);
+            }
+            finally {
+                window.setTimeout(tick, 800);
+            }
+        };
+        window.setTimeout(tick, 800);
+    }
+    catch (error) {
+        showError(error);
+    }
+}
+void initialize();

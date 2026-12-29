@@ -1,0 +1,89 @@
+// The settings inventory maps directly onto existing MatchConfig keys.
+type FieldDefinition = {
+  key: string;
+  label: string;
+  fileKind?: FileKind;
+  note?: string;
+  full?: boolean;
+};
+type FieldGroup = {
+  id: string;
+  title: string;
+  description: string;
+  fields: FieldDefinition[];
+};
+const fieldGroups: FieldGroup[] = [
+  {
+    id: "reference-data", title: "Reference data",
+    description: "Source files and the extracted memory-mapped cache.",
+    fields: [
+      {key: "cache_file", label: "PXRD cache (.npz)", fileKind: "cache", full: true},
+      {key: "composition_file", label: "Composition CSV", fileKind: "composition", full: true},
+      {key: "mmap_dir", label: "Memory-mapped cache directory", full: true, note: "Blank uses the directory beside the selected cache."}
+    ]
+  },
+  {
+    id: "parallel-processing", title: "Parallel processing",
+    description: "Manage the CPU workers and cache extraction.",
+    fields: [
+      {key: "nproc", label: "CPU worker processes"},
+      {key: "ranges_per_process", label: "Ranges per process"},
+      {key: "extraction_buffer_size", label: "Extraction buffer (bytes)"},
+      {key: "rebuild_mmap_cache", label: "Force rebuild of memory-mapped cache", full: true}
+    ]
+  },
+  {
+    id: "instrument-matching", title: "Instrument geometry & matching",
+    description: "Control diffraction geometry and scoring parameters.",
+    fields: [
+      {key: "wavelength", label: "Wavelength (Å)"},
+      {key: "two_theta_tolerance", label: "2θ tolerance (degrees)"},
+      {key: "subclass_count", label: "Subclass strata"},
+      {key: "top_n", label: "Top matches"},
+      {key: "intensity_match_threshold", label: "Intensity threshold"},
+      {key: "intensity_quality_near", label: "Intensity quality (near)"},
+      {key: "intensity_quality_floor", label: "Intensity quality (floor)"},
+      {key: "intensity_quality_decay", label: "Intensity quality decay"},
+      {key: "missing_peak_penalty", label: "Missing-peak penalty"}
+    ]
+  },
+  {
+    id: "subclass-guards", title: "Subclass guards",
+    description: "Adjust weighting and unexplained-peak penalties.",
+    fields: [
+      {key: "subclass_max_share", label: "Maximum subclass share"},
+      {key: "extra_peak_penalty", label: "Unexplained-peak penalty"},
+      {key: "extra_peak_min_intensity", label: "Minimum simulated intensity"},
+      {key: "shared_peak_credit", label: "Shared peak credit"}
+    ]
+  },
+  {
+    id: "composition-settings", title: "Composition",
+    description: "Filter candidates and request known or guessed compositions.",
+    fields: [
+      {key: "excluded_elements", label: "Excluded elements", full: true},
+      {key: "target_composition_known", label: "Known target composition"},
+      {key: "target_composition", label: "Target formula"},
+      {key: "compositional_guess_enabled", label: "Enable compositional guess"},
+      {key: "compositional_guess_composition", label: "Guess formula"}
+    ]
+  },
+  {
+    id: "perturbation", title: "Perturbation",
+    description: "Compare runs with controlled shifts in 2θ.",
+    fields: [
+      {key: "perturbation_enabled", label: "Enable perturbation experiments"},
+      {key: "perturbation_range", label: "Maximum 2θ shift (± degrees)"},
+      {key: "perturbation_count", label: "Number of runs"}
+    ]
+  },
+  {
+    id: "output-paths", title: "Output paths",
+    description: "Set the destinations for graphical and CSV reports.",
+    fields: [
+      {key: "output_figure", label: "Output PNG", full: true, note: "Blank saves the figure alongside the experiment."},
+      {key: "output_matchlist", label: "Output CSV", full: true, note: "Blank saves the match list alongside the experiment."}
+    ]
+  }
+];
+const integerFields = new Set(["nproc", "ranges_per_process", "extraction_buffer_size", "subclass_count", "top_n", "perturbation_count"]);

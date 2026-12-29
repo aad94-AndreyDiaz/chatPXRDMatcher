@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": [
+      "ES2020",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "none",
+    "strict": true,
+    "noEmitOnError": true,
+    "outFile": "./src/pxrd_frontend/web/assets/app.js",
+    "removeComments": false,
+    "forceConsistentCasingInFileNames": true,
+    "newLine": "lf"
+  },
+  "files": [
+    "web_src/api.ts",
+    "web_src/settings.ts",
+    "web_src/plot.ts",
+    "web_src/app.ts"
+  ]
+}
