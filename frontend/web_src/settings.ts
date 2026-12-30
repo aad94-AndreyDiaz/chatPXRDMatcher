@@ -15,10 +15,9 @@ type FieldGroup = {
 const fieldGroups: FieldGroup[] = [
   {
     id: "reference-data", title: "Reference data",
-    description: "Source files and the extracted memory-mapped cache.",
+    description: "Self-contained diffraction and full composition data.",
     fields: [
       {key: "cache_file", label: "PXRD cache (.npz)", fileKind: "cache", full: true},
-      {key: "composition_file", label: "Composition CSV", fileKind: "composition", full: true},
       {key: "mmap_dir", label: "Memory-mapped cache directory", full: true, note: "Blank uses the directory beside the selected cache."}
     ]
   },
@@ -59,7 +58,7 @@ const fieldGroups: FieldGroup[] = [
   },
   {
     id: "composition-settings", title: "Composition",
-    description: "Filter candidates and request known or guessed compositions.",
+    description: "Filter using embedded formulas; known targets use full formulas, guesses use reduced ratios.",
     fields: [
       {key: "excluded_elements", label: "Excluded elements", full: true},
       {key: "target_composition_known", label: "Known target composition"},

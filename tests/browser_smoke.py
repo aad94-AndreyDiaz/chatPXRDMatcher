@@ -63,8 +63,7 @@ def main():
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     # Test the browser wiring without opening a real OS window in CI.
                     native = True
-                    chosen = {"cache": str(root / "data/smallCukaCache.npz"),
-                              "composition": str(root / "data/cif_composition_list.csv"),
+                    chosen = {"cache": str(root / "data/CompositionCukaCache.npz"),
                               "experimental": str(root / "data/experiment.xy")}
                     selections = []
 
@@ -86,7 +85,6 @@ def main():
                     page.goto(url)
                     expect(page.locator("#status")).to_have_text("Ready", timeout=15000)
                     expect(page.locator("#cache_file-status")).to_contain_text("Found", timeout=15000)
-                    expect(page.locator("#composition_file-status")).to_contain_text("Found")
                     # Every backend matching key has an editable frontend control.
                     keys = page.evaluate("""async () => {
                       const token = document.querySelector('meta[name=pxrd-token]').content;
@@ -119,20 +117,19 @@ def main():
                     page.set_viewport_size({"width": 1440, "height": 1000})
 
                     # Existing reference discovery button and file selection.
-                    page.locator("#cache_file").fill("missing/smallCukaCache.npz")
+                    page.locator("#cache_file").fill("missing/CompositionCukaCache.npz")
                     page.locator("#cache_file-find").click()
-                    expect(page.locator("#cache_file")).to_have_value(str(root / "data/smallCukaCache.npz"))
-                    # All three Browse controls share the OS-dialog path endpoint.
+                    expect(page.locator("#cache_file")).to_have_value(str(root / "data/CompositionCukaCache.npz"))
+                    # Both Browse controls share the OS-dialog path endpoint.
                     for kind, field_id, browse_id in [
                         ("cache", "cache_file", "cache_file-browse"),
-                        ("composition", "composition_file", "composition_file-browse"),
                         ("experimental", "experimental_file", "browse-experimental"),
                     ]:
                         page.locator(f"#{field_id}").fill("")
                         page.locator(f"#{browse_id}").click()
                         expect(page.locator(f"#{field_id}")).to_have_value(chosen[kind])
                         expect(page.locator(f"#{browse_id}")).to_be_enabled()
-                    assert selections == ["cache", "composition", "experimental"]
+                    assert selections == ["cache", "experimental"]
                     page.locator("#experimental_file").fill("cancel")
                     page.locator("#browse-experimental").click()
                     expect(page.locator("#browse-experimental")).to_be_enabled()

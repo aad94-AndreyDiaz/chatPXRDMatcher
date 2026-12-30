@@ -148,6 +148,7 @@ def write_matchlist_csv(
                     "of",
                     "percentile",
                     "structure_index",
+                    "composition",
                 ]
             )
 
@@ -161,6 +162,7 @@ def write_matchlist_csv(
                         entry["of"],
                         f"{entry['percentile']:.4f}",
                         entry["structure_index"],
+                        entry["composition"],
                     ]
                 )
 

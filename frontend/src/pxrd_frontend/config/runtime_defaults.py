@@ -20,8 +20,7 @@ from pxrd_backend.config.settings import MatchConfig, validate_config
 INITIAL_MATCH_SETTINGS = {
     # Data files: relative to the runtime root, or use absolute paths.
     # The filename in each setting is also used for automatic discovery.
-    "cache_file": "data/smallCukaCache.npz",
-    "composition_file": "data/cif_composition_list.csv",
+    "cache_file": "data/CompositionCukaCache.npz",
     "mmap_dir": None,                     # None = beside the selected cache
 
     # CPU resources and memory-mapped cache
@@ -85,7 +84,7 @@ def _validate_override(key: str, value: Any, default: Any) -> None:
         if value is None or (type(value) is int and value > 0):
             return
         raise ValueError("nproc must be a positive integer or null (auto)")
-    if key in {"mmap_dir", "composition_file"}:
+    if key == "mmap_dir":
         if value is None or isinstance(value, str):
             return
         raise ValueError(f"{key} must be a path string or null")
@@ -113,7 +112,7 @@ def _make_match(values: dict[str, Any]) -> MatchConfig:
     values = dict(values)
     if values["nproc"] is None:
         values.pop("nproc")              # independent backend's automatic CPU default
-    for key in ("cache_file", "composition_file", "mmap_dir"):
+    for key in ("cache_file", "mmap_dir"):
         values[key] = Path(values[key]) if values[key] else None
     match = MatchConfig(**values)
     validate_config(match)

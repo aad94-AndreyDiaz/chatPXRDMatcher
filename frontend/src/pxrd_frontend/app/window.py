@@ -170,8 +170,6 @@ class PXRDMatcherApp(SettingsMixin, ResultsMixin, ExportMixin, HelpMixin, Refere
         # requested Downloads search is still finishing in the background.
         for key in self._reference_active:
             text = self.vars[key].get().strip()
-            if key == "composition_file" and not text:
-                continue
             try:
                 ready = bool(text) and resolve_project_path(text).is_file()
             except (OSError, ValueError, RuntimeError):

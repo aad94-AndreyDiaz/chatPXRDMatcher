@@ -1,15 +1,9 @@
-# Local data
+# Local reference data
 
-Place (or symlink) the reference files here:
+Place (or symlink) `CompositionCukaCache.npz` here: the self-contained PXRD
+cache containing simulated diffraction patterns, structure names and full
+Hill-notation formulas (composition schema version 1).
 
-- `smallCukaCache.npz`: simulated reference diffraction cache.
-- `cif_composition_list.csv`: structure/composition lookup.
-
-Both can also be selected from anywhere in the application's Settings tab.
-The application extracts the memory-mapped cache beside the NPZ by default.
-Experimental patterns can live anywhere; outputs default to the selected
-experimental file's directory. Do not commit local datasets or outputs.
-
-The app searches this folder before Downloads, regardless of file age.
-Reference filenames may be changed in the runtime defaults; use the ▶
-button in Settings to locate the selected reference file.
+Large reference data and extracted memory maps are intentionally not tracked
+in Git. The app can also use an absolute cache path or discover a recent
+matching download.

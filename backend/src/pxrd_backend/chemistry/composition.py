@@ -1,479 +1,219 @@
-"""
-pxrd_backend/chemistry/composition.py
-============================================================
-COMPOSITION LOOKUP
-============================================================
-"""
+"""Chemistry from schema-v1 packed, structure-aligned PXRD cache metadata.
 
+No filename joins or materialized per-structure formula strings are needed.
+Formula ID zero means unknown; a full Hill formula is stored exactly once.
+"""
 from __future__ import annotations
 
-import csv
-from functools import reduce as _functools_reduce
+from dataclasses import dataclass
+from functools import reduce
 from math import gcd
 from pathlib import Path
+import sys
 
 import numpy as np
+from numba import njit
 
 from pxrd_backend.chemistry.elements import (
-    composition_has_excluded_element,
-    normalize_formula_to_hill,
-    parse_composition_to_counts,
-    to_hill_formula,
+    normalize_formula_to_hill, parse_composition_to_counts, to_hill_formula,
 )
 
-# The cif->poscar conversion prefixes cached structure names with one
-# of these keys + "_" (e.g. "AlexConvHull_<name>"). The composition
-# CSV's filename column was never given this prefix. Sorted longest
-# first so a key that is itself a prefix of another key (AFLOW is a
-# prefix of AFLOW_ICSD) is never matched too early.
-CONVERSION_KEY_PREFIXES = sorted(
-    [
-        "AlexConvHull",
-        "Alex1D",
-        "Alex2D",
-        "Alex3D",
-        "MC3D",
-        "COD",
-        "MC2D",
-        "MP",
-        "RRUFF",
-        "AFLOW_ICSD",
-        "AFLOW",
-        "OQMD",
-        # The CIF->POSCAR converter's resolve_mp_key() fans "MP" out into
-        # three sub-keys ("MP_mp_1234.vasp", "MP_mv_5678.vasp",
-        # "MP_unknown_....vasp") instead of a flat "MP_" prefix. These
-        # must come before the bare "MP" entry above (they do, since the
-        # list is sorted longest-first) or stripping "MP_" alone leaves a
-        # dangling "mp_"/"mv_"/"unknown_" that never matches the CSV.
-        "MP_mp",
-        "MP_mv",
-        "MP_unknown",
-        "MP_other",
-    ],
-    key=len,
-    reverse=True,
+COMPOSITION_MEMBERS = (
+    "composition_ids", "composition_offsets", "composition_utf8",
+    "composition_schema_version",
 )
-
-# build_cif_composition_list.py (the script that produces the composition
-# CSV) writes the path column as "full_file_path", not "filename". Accept
-# either name so the lookup doesn't silently come back empty just because
-# of which script generated the CSV.
-FILENAME_COLUMN_CANDIDATES = ("filename", "full_file_path")
-
-
-def normalize_filename(name: str) -> str:
-    """
-    Normalize a filename/structure identifier for lookup.
-
-    Examples:
-        /path/to/foo.cif       -> foo
-        foo.vasp                -> foo
-        OQMD_foo.vasp           -> OQMD_foo
-        OQMD_structure_123      -> OQMD_structure_123
-    """
-    name = str(name).strip()
-
-    # Remove directory
-    name = name.replace("\\", "/").rsplit("/", 1)[-1]
-
-    # Remove extension
-    if "." in name:
-        name = name.rsplit(".", 1)[0]
-
-    return name
+FORMULA_CHUNK = 65_536
+STRUCTURE_CHUNK = 250_000
 
 
 def get_id(name: str) -> str:
-    """
-    Return the complete identifier without truncating it.
-    """
     name = str(name).strip()
-
-    if name.lower().endswith(".vasp"):
-        name = name[:-5]
-
-    return name
-
-
-def strip_conversion_key(normalized_name: str) -> str:
-    """
-    Remove a conversion-source prefix for lookup purposes only.
-
-    Example:
-        OQMD_foo       -> foo
-        AFLOW_foo      -> foo
-        AFLOW_ICSD_foo -> foo
-    """
-    for key in CONVERSION_KEY_PREFIXES:
-        prefix = key + "_"
-
-        if normalized_name.startswith(prefix):
-            return normalized_name[len(prefix) :]
-
-    return normalized_name
-
-
-def generate_lookup_keys(name: str) -> list[str]:
-    """
-    Generate all reasonable identifiers that may refer to the same
-    structure.
-
-    This is the important bridge between CuKaAllPeaks, cached POSCAR
-    names, CIF filenames, and the composition CSV.
-
-    Example:
-
-        OQMD_structure_7928078
-
-    generates keys including:
-
-        OQMD_structure_7928078
-        structure_7928078
-        OQMD_7928078
-        7928078
-    """
-    normalized = normalize_filename(name)
-
-    if not normalized:
-        return []
-
-    keys: list[str] = []
-
-    def add(value: str) -> None:
-        value = value.strip()
-
-        if value and value not in keys:
-            keys.append(value)
-
-    # Original exact identifier
-    add(normalized)
-
-    # Remove conversion prefix.
-    stripped = strip_conversion_key(normalized)
-    add(stripped)
-
-    # --------------------------------------------------------
-    # OQMD-specific bridge
-    #
-    # CuKaAllPeaks:
-    #     OQMD_structure_7928078
-    #
-    # Possible CSV/CIF identifiers:
-    #     OQMD_7928078
-    #     structure_7928078
-    #     7928078
-    # --------------------------------------------------------
-    if normalized.startswith("OQMD_structure_"):
-        oqmd_id = normalized[len("OQMD_structure_") :]
-
-        add(f"OQMD_{oqmd_id}")
-        add(f"structure_{oqmd_id}")
-        add(oqmd_id)
-
-    # --------------------------------------------------------
-    # Also handle the possibility that the input is already:
-    #
-    # OQMD_7928078
-    # --------------------------------------------------------
-    elif normalized.startswith("OQMD_"):
-        oqmd_id = normalized[len("OQMD_") :]
-
-        add(f"OQMD_structure_{oqmd_id}")
-
-        if oqmd_id.startswith("structure_"):
-            add(oqmd_id[len("structure_") :])
-
-    return keys
-
-
-def load_composition_lookup(composition_file: Path | None, log, cancel_check=None, progress=None) -> dict[str, str]:
-    if not composition_file or not Path(composition_file).exists():
-        log(f"Composition file not found (skipping compositions): {composition_file}")
-        return {}
-
-    lookup: dict[str, str] = {}
-    file_bytes = Path(composition_file).stat().st_size
-    log(f"Loading composition CSV: {composition_file} ({file_bytes / 1024**3:,.2f} GiB)")
-    if progress:
-        progress(0, file_bytes, "bytes", "Reading CSV")
-
-    with open(
-        composition_file, "r", encoding="utf-8", errors="replace", newline=""
-    ) as f:
-        reader = csv.DictReader(f)
-
-        available = set(reader.fieldnames or [])
-
-        filename_column = next(
-            (c for c in FILENAME_COLUMN_CANDIDATES if c in available), None
-        )
-
-        missing = []
-        if filename_column is None:
-            missing.append("/".join(FILENAME_COLUMN_CANDIDATES))
-        if "reduced_composition" not in available:
-            missing.append("reduced_composition")
-
-        if missing:
-            log(
-                "Composition CSV missing columns: "
-                + ", ".join(missing)
-                + " (skipping compositions)."
-            )
-            return {}
-
-        rows_read = 0
-        for index, row in enumerate(reader):
-            rows_read = index + 1
-            if cancel_check is not None and index % 512 == 0:
-                cancel_check()
-            if progress and index % 8192 == 0:
-                # The binary buffer's position counts bytes read (with small
-                # read-ahead), even while TextIOWrapper's CSV iterator is active.
-                progress(min(f.buffer.tell(), file_bytes), file_bytes, "bytes",
-                         f"{index:,} rows processed · {len(lookup):,} lookup keys")
-            filename = normalize_filename(row[filename_column])
-            composition = row["reduced_composition"].strip()
-
-            if not filename or not composition:
-                continue
-
-            # Store the exact CSV filename.
-            lookup[filename] = composition
-
-            # ------------------------------------------------
-            # Also store aliases for this CSV filename.
-            #
-            # This means a CSV row such as:
-            #
-            #     7928078 -> Fe2O3
-            #
-            # can be found from:
-            #
-            #     OQMD_structure_7928078
-            # ------------------------------------------------
-            for alias in generate_lookup_keys(filename):
-                lookup.setdefault(alias, composition)
-
-    if progress:
-        progress(file_bytes, file_bytes, "bytes",
-                 f"{rows_read:,} rows processed · {len(lookup):,} lookup keys")
-    log(f"Loaded {len(lookup):,} filename/alias -> composition mappings.")
-
-    return lookup
-
-
-def get_composition(cached_name: str, composition_lookup: dict[str, str]) -> str:
-    # Generate every reasonable representation of the identifier.
-    keys = generate_lookup_keys(cached_name)
-
-    for key in keys:
-        composition = composition_lookup.get(key)
-
-        if composition is not None:
-            return composition
-
-    return "N/A"
-
-
-def find_structures_by_composition(
-    names, composition_lookup, target_composition, cancel_check=None, progress=None
-) -> list[int]:
-    """
-    Find every cached structure whose composition matches
-    `target_composition`, comparing in Hill notation so case and
-    subscript style ("Cu1" vs "Cu", "fe3gete2" vs "Fe3GeTe2") don't
-    cause a real match to be missed.
-
-    NOTE: this is an EXACT match (used by the "I know the material's
-    identity" target-composition feature) -- it does not reduce by
-    stoichiometric ratio, so "Fe2O3" and "Fe4O6" are treated as
-    different here. For ratio-collapsing comparisons (e.g. treating
-    "Cu2O2" and "CuO" as the same bucket), see
-    find_structures_by_reduced_composition below.
-    """
-    target_normalized = normalize_formula_to_hill(target_composition)
-    if not target_normalized:
-        return []
-
-    matches = []
-
-    for index in range(names.size):
-        if progress and index % 8192 == 0:
-            progress(index, names.size, "structures")
-        if cancel_check is not None and index % 512 == 0:
-            cancel_check()
-        full_name = str(names[index]).strip()
-
-        composition = get_composition(full_name, composition_lookup)
-
-        if composition == "N/A":
-            continue
-
-        if normalize_formula_to_hill(composition) == target_normalized:
-            matches.append(index)
-
-    if progress:
-        progress(names.size, names.size, "structures")
-    return matches
-
-
-# ============================================================
-# COMPOSITIONAL GUESS
-#
-# Support for the "Compositional Guess" GUI feature: given a formula
-# the user thinks the unknown material might be, find every cached
-# structure whose composition reduces (by GCD of the integer atom
-# counts) to that same formula, so that e.g. a guess of "FeO2" also
-# surfaces cache entries stored as "Fe2O4", "Fe4O8", etc. This is
-# purely a comparison/browsing aid -- it never feeds into scoring or
-# the bulk cache search, and is intentionally separate from the exact
-# find_structures_by_composition used by the known-target feature.
-# ============================================================
+    return name[:-5] if name.lower().endswith(".vasp") else name
 
 
 def reduce_formula(formula: str) -> str:
-    """
-    Reduce a formula to its simplest integer ratio.
-
-    Examples:
-        Cu2O2 -> CuO
-        Fe4O6 -> Fe2O3
-        Fe3GeTe2 -> Fe3GeTe2 (already reduced)
-
-    Parsing goes through pxrd_backend.chemistry.elements.parse_composition_to_counts --
-    the same case-insensitive, validated-against-KNOWN_ELEMENTS parser
-    used everywhere else in the app -- rather than a separate ad hoc
-    regex, so a lowercase or mixed-case guess ("cu2o2", "FE2o3")
-    resolves exactly the same way a target-composition or exclusion-
-    field entry would. Output is re-emitted via
-    pxrd_backend.chemistry.elements.to_hill_formula for the same reason.
-
-    Formulas with non-integer counts (rare, but not impossible in a
-    messy CSV) are returned with counts unchanged rather than raising,
-    since GCD reduction isn't defined for them.
-
-    Returns the original (unparsed) string unchanged if nothing
-    recognizable was found -- callers should treat that as "no
-    formula" rather than a valid reduced key; reduced_hill_key below
-    re-normalizes through normalize_formula_to_hill to guarantee that.
-    """
     counts = parse_composition_to_counts(formula)
-
     if not counts:
-        return formula
-
+        return ""
     if all(float(c).is_integer() for c in counts.values()):
-        int_counts = [int(round(c)) for c in counts.values()]
-        divisor = _functools_reduce(gcd, int_counts)
-
+        divisor = reduce(gcd, (int(c) for c in counts.values()))
         if divisor > 1:
-            counts = {element: c / divisor for element, c in counts.items()}
-
+            counts = {e: c / divisor for e, c in counts.items()}
     return to_hill_formula(counts)
 
 
 def reduced_hill_key(formula: str) -> str:
-    """
-    Canonical bucket key for the Compositional Guess feature: reduce
-    to lowest integer ratio, then Hill-format, so "Cu2O2", "CuO", and
-    "Cu1O1" all collapse to the same key ("CuO"). Case-insensitive,
-    since reduce_formula above parses through
-    pxrd_backend.chemistry.elements.parse_composition_to_counts.
-    """
-    return normalize_formula_to_hill(reduce_formula(formula))
+    return reduce_formula(formula)
 
 
-def find_structures_by_reduced_composition(
-    names,
-    composition_lookup: dict[str, str],
-    guess_composition: str,
-    cancel_check=None,
-    progress=None,
-) -> list[int]:
-    """
-    Compositional Guess bucket: every cached structure whose
-    composition reduces (by GCD) to the same formula as
-    `guess_composition`. Structures with an unresolved ("N/A")
-    composition are skipped, same as find_structures_by_composition.
-    """
-    target_key = reduced_hill_key(guess_composition)
-    if not target_key:
-        return []
+def _symbol_mask(elements):
+    mask = np.zeros(26 * 27, dtype=np.bool_)
+    for symbol in elements:
+        code = (ord(symbol[0]) - 65) * 27
+        if len(symbol) == 2:
+            code += ord(symbol[1]) - 96
+        mask[code] = True
+    return mask
 
-    matches = []
 
-    for index in range(names.size):
-        if progress and index % 8192 == 0:
-            progress(index, names.size, "structures")
-        if cancel_check is not None and index % 512 == 0:
-            cancel_check()
-        full_name = str(names[index]).strip()
+@njit(cache=not getattr(sys, "frozen", False))
+def _scan_formula_symbols(offsets, data, first, last, symbols, exact_count, out):
+    """Scan packed ASCII tokens once per unique formula, in native code."""
+    for fid in range(first, last):
+        i = int(offsets[fid])
+        end = int(offsets[fid + 1])
+        count = 0
+        all_match = True
+        any_match = False
+        while i < end:
+            c = int(data[i])
+            if 65 <= c <= 90:
+                code = (c - 65) * 27
+                count += 1
+                if i + 1 < end and 97 <= int(data[i + 1]) <= 122:
+                    code += int(data[i + 1]) - 96
+                    i += 1
+                if symbols[code]:
+                    any_match = True
+                else:
+                    all_match = False
+            i += 1
+        if exact_count >= 0:
+            out[fid] = all_match and count == exact_count
+        else:
+            out[fid] = any_match
 
-        composition = get_composition(full_name, composition_lookup)
 
-        if composition == "N/A":
+@njit(cache=not getattr(sys, "frozen", False))
+def _scan_exact_formula(offsets, data, first, last, target, out):
+    for fid in range(first, last):
+        start = int(offsets[fid])
+        if int(offsets[fid + 1]) - start != len(target):
             continue
-
-        if reduced_hill_key(composition) == target_key:
-            matches.append(index)
-
-    if progress:
-        progress(names.size, names.size, "structures")
-    return matches
-
-
-def build_structure_composition_index(
-    names,
-    composition_lookup: dict[str, str],
-    cancel_check=None,
-    progress=None,
-) -> list[str]:
-    """
-    Resolve every cached structure's composition once, in cache
-    order. Shared groundwork for the element-exclusion filter so
-    composition lookup only happens once per run rather than once
-    per filter check.
-    """
-    resolved = []
-    for index, name in enumerate(names):
-        if progress and index % 8192 == 0:
-            progress(index, names.size, "structures")
-        if cancel_check is not None and index % 512 == 0:
-            cancel_check()
-        resolved.append(get_composition(str(name).strip(), composition_lookup))
-    if progress:
-        progress(names.size, names.size, "structures")
-    return resolved
+        match = True
+        for j in range(len(target)):
+            if data[start + j] != target[j]:
+                match = False
+                break
+        out[fid] = match
 
 
-def filter_excluded_structures(
-    compositions: list[str],
-    excluded_elements: set[str],
-    cancel_check=None,
-    progress=None,
-) -> np.ndarray:
-    """
-    Return the int64 array of structure indices (positions into
-    `compositions`, i.e. cache order) whose composition does NOT
-    contain any element in `excluded_elements`.
+@dataclass(frozen=True)
+class PackedCompositions:
+    """Read-only memory maps, with ID 0 reserved for an unknown formula."""
+    ids: np.ndarray
+    offsets: np.ndarray
+    utf8: np.ndarray
 
-    Structures with an unresolved ("N/A") composition are always
-    kept -- see composition_has_excluded_element. If
-    `excluded_elements` is empty, every index is returned unchanged.
-    """
-    if not excluded_elements:
-        return np.arange(len(compositions), dtype=np.int64)
+    @classmethod
+    def open(cls, directory: Path, structure_count: int, cancel_check=None):
+        arrays = {name: np.load(directory / (name + ".npy"), mmap_mode="r",
+                                allow_pickle=False) for name in COMPOSITION_MEMBERS}
+        version = arrays["composition_schema_version"]
+        if version.shape != (1,) or version.dtype.kind != "u" or int(version[0]) != 1:
+            raise ValueError("Unsupported composition cache schema; expected version 1.")
+        ids = arrays["composition_ids"]
+        offsets = arrays["composition_offsets"]
+        utf8 = arrays["composition_utf8"]
+        if ids.shape != (structure_count,) or ids.dtype.kind != "u" or ids.dtype.itemsize not in (1, 2, 4):
+            raise ValueError("Invalid composition IDs: expected one unsigned ID per structure.")
+        if offsets.ndim != 1 or offsets.dtype.kind != "u" or offsets.dtype.itemsize not in (4, 8) or len(offsets) < 2:
+            raise ValueError("Invalid composition offsets.")
+        if utf8.ndim != 1 or utf8.dtype != np.uint8:
+            raise ValueError("Invalid packed composition bytes.")
+        if int(offsets[0]) != 0 or int(offsets[1]) != 0 or int(offsets[-1]) != len(utf8):
+            raise ValueError("Invalid composition offsets or missing unknown-formula sentinel.")
+        check = cancel_check or (lambda: None)
+        for start in range(1, len(offsets) - 1, STRUCTURE_CHUNK):
+            check()
+            stop = min(start + STRUCTURE_CHUNK, len(offsets) - 1)
+            if np.any(offsets[start + 1:stop + 1] <= offsets[start:stop]):
+                raise ValueError("Composition offsets must increase for each known formula.")
+        for start in range(0, len(ids), STRUCTURE_CHUNK):
+            check()
+            if int(ids[start:start + STRUCTURE_CHUNK].max()) >= len(offsets) - 1:
+                raise ValueError("Composition ID outside formula dictionary.")
+        return cls(ids, offsets, utf8)
 
-    kept = []
-    for index, composition in enumerate(compositions):
-        if progress and index % 8192 == 0:
-            progress(index, len(compositions), "structures")
-        if cancel_check is not None and index % 512 == 0:
-            cancel_check()
-        if not composition_has_excluded_element(composition, excluded_elements):
-            kept.append(index)
-    if progress:
-        progress(len(compositions), len(compositions), "structures")
-    return np.asarray(kept, dtype=np.int64)
+    @property
+    def formula_count(self):
+        return len(self.offsets) - 1  # includes sentinel ID zero
+
+    def formula(self, formula_id: int) -> str:
+        if formula_id == 0:
+            return "N/A"
+        start, end = self.offsets[formula_id:formula_id + 2]
+        return self.utf8[int(start):int(end)].tobytes().decode("utf-8")
+
+    def for_structure(self, index: int) -> str:
+        return self.formula(int(self.ids[index]))
+
+    def coverage(self, cancel_check=None):
+        check = cancel_check or (lambda: None)
+        known = 0
+        for start in range(0, len(self.ids), STRUCTURE_CHUNK):
+            check()
+            known += int(np.count_nonzero(self.ids[start:start + STRUCTURE_CHUNK]))
+        return known
+
+    def _formula_mask(self, scanner, *args, cancel_check=None, progress=None):
+        check = cancel_check or (lambda: None)
+        mask = np.zeros(self.formula_count, dtype=np.bool_)
+        total = self.formula_count - 1
+        for start in range(1, self.formula_count, FORMULA_CHUNK):
+            check()
+            stop = min(start + FORMULA_CHUNK, self.formula_count)
+            scanner(self.offsets, self.utf8, start, stop, *args, mask)
+            if progress:
+                progress(stop - 1, total, "formulas", "Scanning unique full formulas")
+        return mask
+
+    def _structure_indices(self, mask, cancel_check=None, progress=None):
+        check = cancel_check or (lambda: None)
+        parts = []
+        total = len(self.ids)
+        for start in range(0, total, STRUCTURE_CHUNK):
+            check()
+            stop = min(start + STRUCTURE_CHUNK, total)
+            parts.append(np.flatnonzero(mask[self.ids[start:stop]]) + start)
+            if progress:
+                progress(stop, total, "structures", "Applying composition IDs")
+        return np.concatenate(parts).astype(np.int64, copy=False) if parts else np.empty(0, dtype=np.int64)
+
+    def filter_excluded(self, excluded_elements, cancel_check=None, progress=None):
+        if not excluded_elements:
+            return np.arange(len(self.ids), dtype=np.int64)
+        excluded = self._formula_mask(_scan_formula_symbols, _symbol_mask(excluded_elements), -1,
+                                      cancel_check=cancel_check, progress=progress)
+        # Unknown composition cannot establish presence of an excluded element.
+        return self._structure_indices(~excluded, cancel_check, progress)
+
+    def find_exact(self, target, cancel_check=None, progress=None):
+        normalized = normalize_formula_to_hill(target)
+        if not normalized:
+            return np.empty(0, dtype=np.int64)
+        encoded = np.frombuffer(normalized.encode("ascii"), dtype=np.uint8)
+        mask = self._formula_mask(_scan_exact_formula, encoded, cancel_check=cancel_check, progress=progress)
+        return self._structure_indices(mask, cancel_check, progress)
+
+    def find_reduced(self, target, cancel_check=None, progress=None):
+        key = reduced_hill_key(target)
+        if not key:
+            return np.empty(0, dtype=np.int64)
+        elements = set(parse_composition_to_counts(key))
+        # Native element-set prefilter; only chemically compatible distinct
+        # formulas need Python stoichiometric reduction.
+        possible = self._formula_mask(_scan_formula_symbols, _symbol_mask(elements), len(elements),
+                                      cancel_check=cancel_check, progress=progress)
+        candidates = np.flatnonzero(possible)
+        check = cancel_check or (lambda: None)
+        mask = np.zeros(self.formula_count, dtype=np.bool_)
+        for i, fid in enumerate(candidates):
+            if i % 1024 == 0:
+                check()
+                if progress:
+                    progress(i, len(candidates), "formulas", "Comparing reduced stoichiometry")
+            mask[fid] = reduced_hill_key(self.formula(int(fid))) == key
+        if progress:
+            progress(len(candidates), len(candidates), "formulas", "Comparing reduced stoichiometry")
+        return self._structure_indices(mask, cancel_check, progress)

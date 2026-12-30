@@ -16,8 +16,8 @@ interface RuntimeConfig {
   warnings: string[];
   native_file_picker: boolean;
 }
-type ReferenceKey = "cache_file" | "composition_file";
-type FileKind = "cache" | "composition" | "experimental";
+type ReferenceKey = "cache_file";
+type FileKind = "cache" | "experimental";
 interface ReferenceFound { path: string | null; message: string }
 type DiscoveryResult = Partial<Record<ReferenceKey, ReferenceFound>>;
 interface MatchingRun {

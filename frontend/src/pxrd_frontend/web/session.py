@@ -107,7 +107,7 @@ class LocalSession:
                 "warnings": list(self.defaults.warnings)}
 
     def discover(self, paths):
-        if not isinstance(paths, dict) or not paths or set(paths) - {"cache_file", "composition_file"}:
+        if not isinstance(paths, dict) or not paths or set(paths) - {"cache_file"}:
             raise ValueError("Select a reference field")
         requests = {}
         for key, text in paths.items():
@@ -140,7 +140,7 @@ class LocalSession:
             desktop[key] = value
         if values["nproc"] is None:
             values.pop("nproc")
-        for key in ("cache_file", "composition_file", "mmap_dir"):
+        for key in ("cache_file", "mmap_dir"):
             values[key] = Path(values[key]) if values[key] else None
         values["excluded_elements"] = format_excluded_elements(parse_excluded_elements(values["excluded_elements"]))
         values["target_composition"] = normalize_formula_to_hill(values["target_composition"]) or values["target_composition"]
@@ -152,7 +152,7 @@ class LocalSession:
         exp = resolve_project_path(desktop["experimental_file"])
         if not exp.is_file():
             raise ValueError("Experimental pattern file not found")
-        if not cfg.cache_file.is_file() or (cfg.composition_file and not cfg.composition_file.is_file()):
+        if not cfg.cache_file.is_file():
             raise ValueError("Could not find data folder. Find or enter the reference path.")
         shifts = perturbation_shifts(cfg)
         with self.lock:
@@ -272,7 +272,7 @@ class LocalSession:
             convert = lambda row: dict(zip(("display_id", "full_name", "composition", "structure_index"), row))
         elif kind == "target":
             rows = result.target_report or []
-            convert = lambda row: {**row, "composition": result.cfg.target_composition}
+            convert = lambda row: dict(row)
         else:
             raise ValueError("Unknown result type")
         offset = max(0, offset)

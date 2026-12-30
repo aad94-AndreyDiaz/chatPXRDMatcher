@@ -10,6 +10,7 @@ matching script)
 from __future__ import annotations
 
 import os
+import json
 import shutil
 import zipfile
 from pathlib import Path
@@ -18,6 +19,7 @@ from typing import Optional
 import numpy as np
 
 from pxrd_backend.config.settings import MatchConfig
+from pxrd_backend.chemistry.composition import COMPOSITION_MEMBERS, PackedCompositions
 
 
 def mmap_paths(mmap_dir: Path) -> dict[str, Path]:
@@ -27,10 +29,11 @@ def mmap_paths(mmap_dir: Path) -> dict[str, Path]:
         "offsets": mmap_dir / "offsets.npy",
         "names": mmap_dir / "names.npy",
         "wavelength": mmap_dir / "wavelength.npy",
+        **{name: mmap_dir / (name + ".npy") for name in COMPOSITION_MEMBERS},
     }
 
 
-def mmap_cache_is_valid(mmap_dir: Path, wavelength: float) -> bool:
+def mmap_cache_is_valid(mmap_dir: Path, wavelength: float, cache_file: Path | None = None) -> bool:
     paths = mmap_paths(mmap_dir)
     if not mmap_dir.is_dir():
         return False
@@ -38,6 +41,9 @@ def mmap_cache_is_valid(mmap_dir: Path, wavelength: float) -> bool:
         if not p.is_file():
             return False
     try:
+        if cache_file is not None:
+            if json.loads((mmap_dir / "source.json").read_text(encoding="utf-8")) != _source_identity(cache_file):
+                return False
         flat_d = np.load(paths["flat_d"], mmap_mode="r", allow_pickle=False)
         flat_i = np.load(paths["flat_i"], mmap_mode="r", allow_pickle=False)
         offsets = np.load(paths["offsets"], mmap_mode="r", allow_pickle=False)
@@ -50,10 +56,17 @@ def mmap_cache_is_valid(mmap_dir: Path, wavelength: float) -> bool:
             and wl.size >= 1
             and np.isclose(float(wl.reshape(-1)[0]), wavelength, rtol=0.0, atol=1e-7)
         )
+        if valid:
+            PackedCompositions.open(mmap_dir, names.size)
         del flat_d, flat_i, offsets, names, wl
         return bool(valid)
     except Exception:
         return False
+
+
+def _source_identity(cache_file: Path) -> dict:
+    info = cache_file.stat()
+    return {"path": str(cache_file.resolve()), "size": info.st_size, "mtime_ns": info.st_mtime_ns}
 
 
 def extract_cache_members_streaming(cfg: MatchConfig, log, cancel_check=None, progress=None) -> None:
@@ -63,7 +76,8 @@ def extract_cache_members_streaming(cfg: MatchConfig, log, cancel_check=None, pr
     mmap_dir = cfg.resolved_mmap_dir()
     if not cache_file.exists():
         raise FileNotFoundError(f"Cache file not found: {cache_file}")
-    if not cfg.rebuild_mmap_cache and mmap_cache_is_valid(mmap_dir, cfg.wavelength):
+    source_identity = _source_identity(cache_file)
+    if not cfg.rebuild_mmap_cache and mmap_cache_is_valid(mmap_dir, cfg.wavelength, cache_file):
         log(f"Using existing memory-mapped cache: {mmap_dir}")
         return
 
@@ -72,13 +86,16 @@ def extract_cache_members_streaming(cfg: MatchConfig, log, cancel_check=None, pr
         shutil.rmtree(temporary_dir, ignore_errors=True)
     temporary_dir.mkdir(parents=True, exist_ok=False)
 
-    required_members = {"flat_d.npy", "flat_i.npy", "offsets.npy", "names.npy", "wavelength.npy"}
+    required_members = {path.name for path in mmap_paths(mmap_dir).values()}
     log("Extracting cache arrays with bounded streaming I/O...")
 
     try:
         with zipfile.ZipFile(cache_file, mode="r") as archive:
             available = set(archive.namelist())
             missing = required_members - available
+            if missing & {name + ".npy" for name in COMPOSITION_MEMBERS}:
+                raise ValueError("The selected PXRD cache lacks embedded composition metadata. "
+                                 "Select CompositionCukaCache.npz (composition schema v1) built with the new cache builder.")
             if missing:
                 raise KeyError("Cache is missing required members: " + ", ".join(sorted(missing)))
             total_bytes = sum(archive.getinfo(member).file_size for member in required_members)
@@ -102,14 +119,19 @@ def extract_cache_members_streaming(cfg: MatchConfig, log, cancel_check=None, pr
                             if progress:
                                 progress(written, total_bytes, "bytes", member_name)
 
+        # Validate before publishing so a malformed cache cannot replace a valid one.
+        check()
+        if _source_identity(cache_file) != source_identity:
+            raise RuntimeError("The selected cache changed during extraction; retry.")
+        if not mmap_cache_is_valid(temporary_dir, cfg.wavelength):
+            raise RuntimeError("Extracted memory-mapped cache failed validation (including composition metadata).")
+        (temporary_dir / "source.json").write_text(json.dumps(source_identity), encoding="utf-8")
         # Publish only a complete extraction; cancellation leaves the previous cache intact.
         check()
         if mmap_dir.exists():
             shutil.rmtree(mmap_dir, ignore_errors=True)
         os.replace(temporary_dir, mmap_dir)
 
-        if not mmap_cache_is_valid(mmap_dir, cfg.wavelength):
-            raise RuntimeError("Extracted memory-mapped cache failed validation.")
         log("Memory-mapped cache extraction complete.")
     except Exception:
         shutil.rmtree(temporary_dir, ignore_errors=True)

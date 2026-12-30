@@ -14,7 +14,6 @@ from pxrd_frontend.config.runtime_defaults import INITIAL_MATCH_SETTINGS
 
 REFERENCE_FIELDS = {
     "cache_file": "PXRD cache",
-    "composition_file": "Composition CSV",
 }
 
 
@@ -37,14 +36,13 @@ class ReferenceSearchMixin:
         )
 
     def _start_initial_reference_searches(self):
-        # A deliberately blank optional composition setting stays blank.
         keys = tuple(
             key for key in REFERENCE_FIELDS if self.vars[key].get().strip()
         )
         self._start_reference_search(keys)
 
     def _start_reference_search(self, keys):
-        """Invoked on the GUI thread by startup or either arrow button."""
+        """Invoked on the GUI thread by startup or the cache arrow button."""
         keys = tuple(key for key in keys if key not in self._reference_active)
         if not keys:
             return

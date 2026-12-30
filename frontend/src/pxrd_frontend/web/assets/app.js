@@ -36,10 +36,9 @@ function errorMessage(error) {
 const fieldGroups = [
     {
         id: "reference-data", title: "Reference data",
-        description: "Source files and the extracted memory-mapped cache.",
+        description: "Self-contained diffraction and full composition data.",
         fields: [
             { key: "cache_file", label: "PXRD cache (.npz)", fileKind: "cache", full: true },
-            { key: "composition_file", label: "Composition CSV", fileKind: "composition", full: true },
             { key: "mmap_dir", label: "Memory-mapped cache directory", full: true, note: "Blank uses the directory beside the selected cache." }
         ]
     },
@@ -80,7 +79,7 @@ const fieldGroups = [
     },
     {
         id: "composition-settings", title: "Composition",
-        description: "Filter candidates and request known or guessed compositions.",
+        description: "Filter using embedded formulas; known targets use full formulas, guesses use reduced ratios.",
         fields: [
             { key: "excluded_elements", label: "Excluded elements", full: true },
             { key: "target_composition_known", label: "Known target composition" },
@@ -268,7 +267,7 @@ let pollInFlight;
 let rowsRequest = 0;
 let plotRequest = 0;
 let fieldsVersion = 0;
-const discoveryVersions = { cache_file: 0, composition_file: 0 };
+const discoveryVersions = { cache_file: 0 };
 const pageSize = 100;
 const groupLinks = new Map();
 function tab(name) {
@@ -477,8 +476,6 @@ async function discover(keys) {
 }
 function discoverDefaults() {
     const keys = ["cache_file"];
-    if (initial.match.composition_file)
-        keys.push("composition_file");
     void discover(keys);
 }
 function collect() {
@@ -809,7 +806,7 @@ async function showRows(keep = false) {
         tr.tabIndex = 0;
         const values = [
             result.rank ?? "—", result.display_id,
-            result.composition ?? initial.match.target_composition ?? "—",
+            result.composition ?? "—",
             result.score == null ? "—" : result.score.toFixed(6),
             result.percentile === undefined ? "—" : result.percentile.toFixed(2) + "%"
         ];

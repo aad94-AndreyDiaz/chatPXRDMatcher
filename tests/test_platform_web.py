@@ -32,8 +32,7 @@ class NativePickerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             create_fixture(root)
-            files = {"cache": root / "data/smallCukaCache.npz",
-                     "composition": root / "data/cif_composition_list.csv",
+            files = {"cache": root / "data/CompositionCukaCache.npz",
                      "experimental": root / "data/experiment.xy"}
             cancel_file = root / "data/cancel.xy"
             cancel_file.write_text("10 20")
@@ -166,18 +165,16 @@ class WebTests(unittest.TestCase):
                     self.assertIsInstance(config["native_file_picker"], bool)
                     request("/api/files", expected=404)
                     request("/api/pick-file", {"kind": "cache", "path": ""}, authenticated=False, expected=403)
-                    reference_path = str(root / "data/smallCukaCache.npz")
+                    reference_path = str(root / "data/CompositionCukaCache.npz")
                     with patch("pxrd_frontend.web.server.choose_file", return_value={"path": reference_path}) as picker:
                         self.assertEqual(request("/api/pick-file", {"kind": "cache", "path": ""}), {"path": reference_path})
                         picker.assert_called_once_with("cache", "")
                     with patch("pxrd_frontend.web.server.choose_file", return_value={"path": None}):
-                        self.assertEqual(request("/api/pick-file", {"kind": "composition", "path": ""}), {"path": None})
+                        self.assertEqual(request("/api/pick-file", {"kind": "cache", "path": ""}), {"path": None})
                     with patch("pxrd_frontend.web.server.native_picker_available", return_value=False):
                         self.assertFalse(request("/api/config")["native_file_picker"])
-                    found = request("/api/discover", {"cache_file": "missing/smallCukaCache.npz",
-                                    "composition_file": "missing/cif_composition_list.csv"})
-                    self.assertEqual(Path(found["cache_file"]["path"]), root / "data/smallCukaCache.npz")
-                    self.assertEqual(Path(found["composition_file"]["path"]), root / "data/cif_composition_list.csv")
+                    found = request("/api/discover", {"cache_file": "missing/CompositionCukaCache.npz"})
+                    self.assertEqual(Path(found["cache_file"]["path"]), root / "data/CompositionCukaCache.npz")
                     imported = request("/api/experimental?filename=experiment.xy",
                                        (root / "data/experiment.xy").read_bytes())
                     payload = {"match": {"nproc": 1, "ranges_per_process": 2, "top_n": 3,
@@ -190,8 +187,8 @@ class WebTests(unittest.TestCase):
                     allow_cleanup = threading.Event()
 
                     def waiting_pipeline(*args, cancel_check, stage_cb, **kwargs):
-                        stage_cb({"name": "Loading composition CSV", "completed": 1048576,
-                                  "total": 4194304, "unit": "bytes", "detail": "8,192 rows processed"})
+                        stage_cb({"name": "Preparing PXRD cache", "completed": 1048576,
+                                  "total": 4194304, "unit": "bytes", "detail": "composition_utf8.npy"})
                         entered.set()
                         if not allow_cleanup.wait(timeout=10):
                             raise RuntimeError("Cancellation test timed out")
@@ -204,7 +201,7 @@ class WebTests(unittest.TestCase):
                         run_generation = started["generation"]
                         try:
                             stage = request("/api/status")["stage"]
-                            self.assertEqual(stage["name"], "Loading composition CSV")
+                            self.assertEqual(stage["name"], "Preparing PXRD cache")
                             self.assertEqual(stage["completed"], 1048576)
                             self.assertEqual(stage["total"], 4194304)
                             self.assertGreaterEqual(stage["elapsed_seconds"], 0)

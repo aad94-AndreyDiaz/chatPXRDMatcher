@@ -19,7 +19,6 @@ from pxrd_backend.config.paths import project_root, resolve_project_path
 FILE_TYPES = {
     "experimental": ("Select experimental diffraction pattern", "Diffraction patterns", (".xy", ".dat", ".csv", ".txt")),
     "cache": ("Select PXRD cache", "PXRD cache", (".npz",)),
-    "composition": ("Select composition list", "Composition CSV", (".csv",)),
 }
 
 

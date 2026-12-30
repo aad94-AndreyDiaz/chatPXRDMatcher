@@ -8,7 +8,7 @@ Two related jobs live here:
   1. Hill-notation parsing & formatting for composition strings, so a
      user-typed target composition ("cu1", "CU", "Cu") always
      normalizes to the exact same canonical string ("Cu") that the
-     rest of the app (composition CSV / cache) uses for comparison.
+     rest of the app (packed composition cache) uses for comparison.
 
   2. Parsing a free-typed "elements to exclude" field into a set of
      canonical element symbols, plus the composition-vs-exclusion
@@ -23,6 +23,7 @@ import from pxrd_backend/config/settings.py without creating import cycles.
 from __future__ import annotations
 
 import re
+from decimal import Decimal, InvalidOperation, localcontext
 from typing import Iterable, Optional
 
 # Canonical (proper-case) symbols for all 118 elements. Used to
@@ -77,17 +78,9 @@ def parse_composition_to_counts(formula: str) -> dict[str, float]:
     """
     Parse a composition string into {canonical element symbol: count}.
 
-    Fully case-insensitive: "cu1", "Cu", "Cu1", and "CU" all parse as
-    the single element Cu with count 1. At each position, a 2-letter
-    symbol is tried first (case-insensitively) and used if it's a
-    recognized element; otherwise a 1-letter symbol is tried. This is
-    what lets an all-caps/all-lowercase paste ("CU", "cu") resolve to
-    Cu rather than splitting into "C" + "U" the way strict-case Hill
-    parsing would. The trade-off: a handful of real two-single-letter
-    sequences that happen to collide with a two-letter element symbol
-    in the *wrong* case (e.g. "CO" as Carbon+Oxygen vs. Co, Cobalt)
-    resolve to the two-letter element when case is ambiguous. Standard
-    correctly-cased input ("CoO" vs "CO2") is unaffected either way.
+    Properly-cased formulas are parsed strictly first (CO is C + O,
+    Co is cobalt, CU is carbon + uranium). When that fails, the original
+    case-insensitive parser accepts lower-case and mixed-case user input.
     An element with no trailing number is treated as count 1
     ("Cu" == "Cu1"). Unrecognized characters are skipped rather than
     raising, so a stray character in a hand-typed field can't crash a
@@ -99,6 +92,23 @@ def parse_composition_to_counts(formula: str) -> dict[str, float]:
         return counts
 
     text = re.sub(r"\s+", "", formula.strip())
+    if formula.strip().upper() in {"N/A", "PARSE_ERROR", "UNKNOWN", "NONE", "NULL"}:
+        return counts
+    # Prefer chemically correct case for canonical Hill formulas. Otherwise
+    # retain the existing case-insensitive input handling for user-entered text.
+    strict = re.compile(r"([A-Z][a-z]?)([0-9]+(?:\.[0-9]*)?|\.[0-9]+)?")
+    strict_counts = {}
+    pos = 0
+    while pos < len(text):
+        match = strict.match(text, pos)
+        if match is None or match[1] not in KNOWN_ELEMENTS:
+            break
+        symbol, amount = match.groups()
+        strict_counts[symbol] = strict_counts.get(symbol, 0.0) + float(amount or "1")
+        pos = match.end()
+    if pos == len(text) and strict_counts:
+        return strict_counts
+
     n = len(text)
     i = 0
 
@@ -142,9 +152,10 @@ def _format_count(count: float) -> str:
     # which is exactly what makes "Cu1" and "Cu" render identically.
     if count == 1:
         return ""
-    if float(count).is_integer():
+    if count == int(count):
         return str(int(count))
-    return str(count)
+    text = format(Decimal(str(count)), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def to_hill_formula(counts: dict[str, float]) -> str:
@@ -179,12 +190,34 @@ def normalize_formula_to_hill(formula: str) -> str:
     Parse any reasonably-formatted composition string and re-emit it
     in Hill notation, so "cu1", "Cu", "CU1", and "Cu1" all normalize
     to the same string ("Cu") -- the representation the rest of the
-    app (cache/composition CSV) compares against.
+    app (packed composition cache) compares against.
 
     Returns "" if nothing recognizable was found (e.g. an empty or
     garbled field); callers should fall back to the raw text in that
     case rather than silently blanking the field out.
     """
+    if not formula or formula.strip().upper() in {"N/A", "PARSE_ERROR", "UNKNOWN", "NONE", "NULL"}:
+        return ""
+    text = re.sub(r"\s+", "", formula.strip())
+    token = re.compile(r"([A-Z][a-z]?)([0-9]+(?:\.[0-9]*)?|\.[0-9]+)?")
+    counts = {}
+    pos = 0
+    try:
+        with localcontext() as context:
+            context.prec = 100
+            while pos < len(text):
+                match = token.match(text, pos)
+                if match is None or match[1] not in KNOWN_ELEMENTS:
+                    break
+                symbol, value = match.groups()
+                count = Decimal(value or "1")
+                if count:
+                    counts[symbol] = counts.get(symbol, Decimal(0)) + count
+                pos = match.end()
+            if pos == len(text):
+                return to_hill_formula(counts)
+    except (InvalidOperation, ValueError, OverflowError):
+        return ""
     return to_hill_formula(parse_composition_to_counts(formula))
 
 

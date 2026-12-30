@@ -54,7 +54,7 @@ chatPXRDMatcher/
 │       │   ├── platform.py                # CPU allocation and worker policy
 │       │   └── settings.py                # Matching configuration and validation
 │       ├── chemistry/
-│       │   ├── composition.py             # Composition and structure lookup
+│       │   ├── composition.py             # Packed composition access and filtering
 │       │   └── elements.py                # Element/formula parsing and exclusion
 │       ├── data/
 │       │   ├── cache.py                   # PXRD cache extraction and memory mapping
@@ -73,7 +73,7 @@ chatPXRDMatcher/
 │       └── pxrd.def                       # Linux/HPC container definition
 ├── data/
 │   ├── README.md                          # Reference-data instructions
-│   └── [local reference data]             # User-supplied NPZ/CSV files; ignored
+│   └── [local reference data]             # User-supplied composition-enabled NPZ; ignored
 ├── docs/
 │   └── architecture.md                    # Architecture and migration notes
 ├── scripts/
@@ -83,7 +83,7 @@ chatPXRDMatcher/
 │   ├── test_platform_web.py               # CPU/platform and local HTTP integration
 │   ├── test_reference_discovery.py        # Reference lookup regression
 │   ├── test_runtime_defaults.py           # Runtime preset and search flow tests
-│   ├── test_stage_progress.py             # CSV and scoring progress regression
+│   ├── test_stage_progress.py             # Composition filtering and scoring progress regression
 │   └── browser_smoke.py                   # Chromium UI and end-to-end workflow
 ├── .github/
 │   └── workflows/
@@ -169,7 +169,7 @@ multiprocessing engine. File paths, search, memory-mapped reference data,
 composition filters, perturbation runs, reported matches, plot axes and
 CSV/PNG exports use that local service. The browser does not upload the
 reference cache or run the numerical kernels itself. All **Browse** buttons
-(experimental pattern, PXRD cache, and composition CSV) use the host operating
+(experimental pattern and PXRD cache) use the host operating
 system's native file dialog and return the selected original path directly.
 No files are copied or uploaded when that dialog is used; blank output paths
 therefore save beside the original experimental file. On Linux, the dialog
@@ -269,10 +269,9 @@ and uses its built-in defaults. Settings are still editable during use.
 
 ## Reference data and portable paths
 
-At startup, the app resolves the PXRD cache and composition CSV
-independently. Both file settings have a **▶** button with the hover
-tooltip **Find Path in Your Computer**. Click it to retry the lookup
-for just that field.
+At startup, the app resolves the composition-enabled PXRD cache. The cache
+setting has a **▶** button with the hover tooltip **Find Path in Your Computer**.
+Click it to retry the search.
 
 Lookup order:
 
@@ -281,18 +280,28 @@ Lookup order:
 3. The user's Downloads folder (including extracted subfolders).
    Only matching files modified within the last 30 days qualify, and
    the newest matching file wins. Common duplicate-download names such
-   as `smallCukaCache (1).npz` are supported.
+   as `CompositionCukaCache (1).npz` are supported.
 
-The default filenames are `smallCukaCache.npz` and
-`cif_composition_list.csv`; they are configurable in the startup settings.
+The default filename is `CompositionCukaCache.npz`; it is configurable in
+the startup settings.
 The search uses the configured filename rather than selecting an unrelated
-NPZ or CSV, does not inspect ZIP archives, and does not scan the rest
+NPZ, does not inspect ZIP archives, and does not scan the rest
 of the computer. It respects a redirected Windows Downloads location and
 standard Linux XDG Downloads configuration. Explicit paths and files in
 `data/` are not restricted by age. When no match is found, the field
 displays **Could not find data folder**; enter a valid path, browse with
-the ellipsis button, or place the file in `data/` and retry. The composition
-CSV may be left blank if chemistry lookup is not required.
+the ellipsis button, or place the file in `data/` and retry.
+
+The cache must include composition schema version 1: `composition_ids.npy`,
+`composition_offsets.npy`, `composition_utf8.npy`, and
+`composition_schema_version.npy`. Each structure ID points directly to its
+full, unreduced Hill formula; ID 0 denotes unknown chemistry. Element filters
+process unique formulas in native code and map the result through integer IDs.
+Known-target searches compare full formulas; compositional guesses compare
+reduced ratios. Unknown structures remain eligible for diffraction scoring,
+but cannot match a chemistry query. Old diffraction-only caches are rejected
+with an actionable error. Stale extracted memory maps are rebuilt automatically.
+Match-list CSV exports and experimental CSV inputs remain supported.
 
 Relative paths entered into configuration or file fields are resolved
 against the repository root, regardless of the launch working directory.
@@ -325,15 +334,14 @@ YAML export. No source copying or Windows-specific text patching is required.
 ## Understanding progress on large datasets
 
 The progress indicator reports the current stage rather than an estimated
-percentage for the entire run. Large composition CSV files report bytes read
-and rows processed; initial cache extraction reports bytes written; composition
-resolution and filtering report structures visited. Scoring reports actual
+percentage for the entire run. Initial cache extraction reports bytes written;
+embedded composition filtering and searches report unique formulas and
+structures visited. Scoring reports actual
 structures processed even when using one worker and a single range.
 First-run Numba compilation and other stages without a measurable total
 display an indeterminate indicator and elapsed stage time. The activity log
-also receives periodic progress updates. If loading a large CSV is unusually
-slow, check memory and disk activity: building the filename/alias lookup can
-require substantially more memory than the CSV's file size.
+also receives periodic progress updates. Repeated runs reuse validated
+memory maps while decoding full formulas only as needed.
 
 ## Browser frontend development
 

@@ -66,13 +66,12 @@ class MatchConfig:
     # pxrd_backend.chemistry.elements.parse_excluded_elements before use. Any cached
     # structure whose composition contains one of these elements is
     # dropped from the bulk cache search *before* scoring. Does not
-    # affect the separate known-target-composition lookup/report --
+    # affect the separate known-target-composition search/report --
     # that always scores exactly the composition the user typed.
     excluded_elements: str = ", ".join(DEFAULT_EXCLUDED_ELEMENTS)
 
     # File paths
-    cache_file: Path = Path("data/smallCukaCache.npz")
-    composition_file: Optional[Path] = Path("data/cif_composition_list.csv")
+    cache_file: Path = Path("data/CompositionCukaCache.npz")
     mmap_dir: Optional[Path] = None  # derived from cache_file if left None
 
     # Parallelism / performance
@@ -88,8 +87,6 @@ class MatchConfig:
 
     def __post_init__(self) -> None:
         self.cache_file = resolve_project_path(self.cache_file)
-        if self.composition_file is not None:
-            self.composition_file = resolve_project_path(self.composition_file)
         if self.mmap_dir is not None:
             self.mmap_dir = resolve_project_path(self.mmap_dir)
 

@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from pxrd_backend.chemistry.composition import normalize_filename
+from pxrd_backend.chemistry.composition import get_id
 from pxrd_backend.config.paths import project_root, resolve_project_path
 from pxrd_backend.config.settings import MatchConfig, perturbation_shifts, validate_config
 from pxrd_backend.data.cache import extract_cache_members_streaming, get_pattern_for_structure, mmap_cache_is_valid
@@ -43,17 +43,17 @@ def create_fixture(root):
     theta = np.array([20.0, 35.0, 50.0])
     ds = theta_to_d(theta, wl)[::-1]
     intensities = np.array([1.0, 0.8, 0.6], np.float32)[::-1]
-    np.savez(
-        data / "smallCukaCache.npz",
+    np.savez_compressed(
+        data / "CompositionCukaCache.npz",
         flat_d=np.concatenate([ds, ds * 1.025, ds]),
         flat_i=np.tile(intensities, 3),
         offsets=np.array([0, 3, 6, 9], dtype=np.int64),
         names=np.array(["OQMD_structure_1", "OQMD_structure_2", "OQMD_structure_3"]),
         wavelength=np.array([wl], dtype=np.float64),
-    )
-    (data / "cif_composition_list.csv").write_text(
-        "filename,reduced_composition\nstructure_1,CuO\nstructure_2,Cu2O2\nstructure_3,C\n",
-        encoding="utf-8",
+        composition_ids=np.array([1, 2, 3], dtype=np.uint8),
+        composition_offsets=np.array([0, 0, 3, 8, 9], dtype=np.uint32),
+        composition_utf8=np.frombuffer(b"CuOCu2O2C", dtype=np.uint8),
+        composition_schema_version=np.array([1], dtype=np.uint8),
     )
     (data / "experiment.xy").write_text("20 100\n35 64\n50 36\n", encoding="utf-8")
 
@@ -72,10 +72,10 @@ class ArchitectureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, changed_directory(tmp):
             with patch.dict(os.environ, {"PXRD_PROJECT_ROOT": ""}):
                 self.assertEqual(project_root(), ROOT)
-                self.assertEqual(MatchConfig().cache_file, ROOT / "data/smallCukaCache.npz")
+                self.assertEqual(MatchConfig().cache_file, ROOT / "data/CompositionCukaCache.npz")
             with patch.dict(os.environ, {"PXRD_PROJECT_ROOT": tmp}):
                 cfg = MatchConfig(mmap_dir=Path("cache/custom"))
-                self.assertEqual(cfg.cache_file, Path(tmp).resolve() / "data/smallCukaCache.npz")
+                self.assertEqual(cfg.cache_file, Path(tmp).resolve() / "data/CompositionCukaCache.npz")
                 self.assertEqual(cfg.resolved_mmap_dir(), Path(tmp).resolve() / "cache/custom")
                 self.assertEqual(resolve_project_path(Path(tmp).resolve() / "absolute"), Path(tmp).resolve() / "absolute")
             with patch.dict(os.environ, {"PXRD_PROJECT_ROOT": ""}), \
@@ -86,7 +86,7 @@ class ArchitectureTests(unittest.TestCase):
     def test_config_and_paths(self):
         cfg = MatchConfig(perturbation_enabled=True, perturbation_range=0.2, perturbation_count=3)
         np.testing.assert_allclose(perturbation_shifts(cfg), [-0.2, 0, 0.2])
-        self.assertEqual(normalize_filename(r"C:\\folder\\sample.cif"), "sample")
+        self.assertEqual(get_id("sample.vasp"), "sample")
         cfg.nproc = 0
         with self.assertRaises(ValueError):
             validate_config(cfg)
@@ -158,12 +158,13 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(result.number_of_structures, 3)
             self.assertEqual(result.number_of_structures_scored, 2)
             self.assertEqual(result.top_rows[0][2], "OQMD_structure_1")
+            self.assertEqual(result.top_rows[0][4], "CuO")
+            self.assertEqual({row[2] for row in result.compositional_guess_bucket}, {"CuO", "Cu2O2"})
             self.assertEqual(result.target_report[0]["full_name"], "OQMD_structure_3")
             self.assertEqual({row[1] for row in result.compositional_guess_bucket},
                              {"OQMD_structure_1", "OQMD_structure_2"})
             self.assertEqual(progress[-1][0], progress[-1][1])
-            self.assertTrue(any(s["name"] == "Loading composition CSV" and s["total"] > 0
-                                for s in stages if s["total"] is not None))
+            self.assertTrue(any(s["name"] == "Opening embedded compositions" for s in stages))
             self.assertTrue(any(s["name"] == "Preparing PXRD cache" and s["unit"] == "bytes"
                                 for s in stages))
             self.assertTrue(any(s["name"] == "Filtering excluded elements" and s["completed"] == 3
@@ -181,6 +182,7 @@ class PipelineTests(unittest.TestCase):
                 rows = list(csv.reader(f))
             self.assertIn(["# Structures scored (post-exclusion)", "2"], rows)
             self.assertIn(["# Target composition report"], rows)
+            self.assertTrue(any("Cu2O2" in row for row in rows))
             self.assertIn(["# Experimental file", str(root / "data/experiment.xy")], rows)
             # Release read-only memmaps before deleting the fixture on Windows.
             del result

@@ -5,27 +5,23 @@ import unittest
 
 import numpy as np
 
-from pxrd_backend.chemistry.composition import load_composition_lookup
+from pxrd_backend.chemistry.composition import PackedCompositions
 from pxrd_backend.config.settings import MatchConfig
 from pxrd_backend.matching.scoring import score_range_keep_top_n_subclass
 
 
 class StageTests(unittest.TestCase):
-    def test_large_csv_reports_partial_byte_and_row_counts(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "compositions.csv"
-            with path.open("w", encoding="utf-8") as output:
-                output.write("filename,reduced_composition\n")
-                for i in range(25000):
-                    output.write(f"OQMD_structure_{i},CuO\n")
-            updates = []
-            logs = []
-            lookup = load_composition_lookup(path, logs.append, progress=lambda *args: updates.append(args))
-            self.assertIn("Loading composition CSV", logs[0])
-            self.assertGreater(len(lookup), 25000)
-            self.assertTrue(any(0 < done < total for done, total, _, _ in updates))
-            self.assertEqual(updates[-1][:3], (path.stat().st_size, path.stat().st_size, "bytes"))
-            self.assertIn("25,000 rows processed", updates[-1][3])
+    def test_packed_filter_reports_structure_progress(self):
+        n = 600_000
+        ids = np.arange(n, dtype=np.uint32) % 3
+        composition = PackedCompositions(ids, np.array([0, 0, 2, 5], dtype=np.uint32),
+                                         np.frombuffer(b"COCuO", dtype=np.uint8))
+        updates = []
+        included = composition.filter_excluded({"C"}, progress=lambda *args: updates.append(args))
+        self.assertTrue(any(0 < done < total for done, total, unit, _ in updates if unit == "structures"))
+        self.assertEqual(updates[-1][:3], (n, n, "structures"))
+        self.assertEqual(len(included), 400_000)
+        self.assertFalse(np.any(ids[included] == 1))
 
     def test_kernel_progress_does_not_change_rank_or_scores(self):
         cfg = MatchConfig()

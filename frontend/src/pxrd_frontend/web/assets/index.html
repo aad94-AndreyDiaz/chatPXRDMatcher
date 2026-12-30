@@ -151,7 +151,7 @@
       <div class="help-grid">
         <article class="help-card"><h3>Reference data</h3><p>Browse opens the operating system’s file picker for experimental patterns and reference files. Paths are used directly without copying data. On a headless service, enter reference paths manually or use the reference-file arrow; experimental Browse uses the browser’s native picker instead.</p></article>
         <article class="help-card"><h3>Matching and plots</h3><p>Matching uses the native Numba kernels, memory-mapped cache and multiprocessing engine. Results and settings are shown together in the Workspace. Use Stop to cancel the current matching batch. Select a result to compare peaks or save reports.</p></article>
-        <article class="help-card"><h3>Settings and perturbation</h3><p>Changes in Settings apply to the next run. When perturbations are enabled, each shift has its own results and automatically named export files. A blank composition CSV disables chemistry lookup.</p></article>
+        <article class="help-card"><h3>Settings and perturbation</h3><p>Changes in Settings apply to the next run. When perturbations are enabled, each shift has its own results and automatically named export files. The selected PXRD cache must contain embedded full compositions (schema v1). Unknown compositions are retained in bulk matching but not returned by chemistry searches.</p></article>
         <article class="help-card"><h3>Local computing</h3><p>All computations and reference files remain in the current machine or container. If using a container, mount the directories containing your data.</p></article>
       </div>
     </section>

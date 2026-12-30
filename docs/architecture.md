@@ -53,10 +53,12 @@ The launcher calls `freeze_support()` before importing the GUI.
 
 - Internal matching uses d-spacing, with Bragg conversion from experimental
   2theta. The scoring scale is sqrt(I/Imax), while display traces use 0–100.
-- The Numba scoring math and cache format are retained; filenames and
-  composition aliases continue to resolve to the same structures.
+- The Numba scoring math and original diffraction arrays are retained.
+  The cache embeds full Hill formulas using schema-v1 packed composition
+  IDs, UTF-8 bytes, offsets and a version array.
 - The cache NPZ contains `flat_d.npy`, `flat_i.npy`, `offsets.npy`,
-  `names.npy`, and `wavelength.npy`; extraction is memory-mapped.
+  `names.npy`, and `wavelength.npy`, plus the four composition arrays; extraction
+  is memory-mapped and tied to the source file identity.
 - The element exclusion filter affects the bulk search only. Known target
   compositions are scored directly, and reduced-composition guesses are
   browsed against the full cache without changing scoring.
@@ -92,7 +94,7 @@ The launcher calls `freeze_support()` before importing the GUI.
   the local data folder, and finally finds the newest eligible matching
   filename under Downloads (30-day modification-time cutoff by default).
 - `frontend/services/reference_search.py` handles the startup lookup and
-  per-file arrow buttons. It passes immutable request snapshots to a daemon
+  cache arrow button. It passes immutable request snapshots to a daemon
   thread and receives results via the application's existing message queue.
   A manually edited field is not overwritten by a stale background result.
 - The backend does not access Downloads automatically when running headless;

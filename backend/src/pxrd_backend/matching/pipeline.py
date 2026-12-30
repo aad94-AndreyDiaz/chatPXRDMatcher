@@ -2,7 +2,7 @@
 pxrd_backend/matching/pipeline.py
 ============================================================
 PIPELINE RESULT + TOP-LEVEL PIPELINE
-Ties parsing -> composition lookup -> cache extraction -> numba
+Ties parsing -> cache extraction -> embedded chemistry -> numba
 worker-pool scoring together into one run, exactly as before.
 ============================================================
 """
@@ -25,15 +25,8 @@ from pxrd_backend.data.cache import (
     mmap_paths,
     open_parent_memmaps,
 )
-from pxrd_backend.chemistry.composition import (
-    build_structure_composition_index,
-    filter_excluded_structures,
-    find_structures_by_composition,
-    find_structures_by_reduced_composition,
-    get_composition,
-    get_id,
-    load_composition_lookup,
-)
+from pxrd_backend.chemistry.composition import PackedCompositions, get_id
+
 from pxrd_backend.config.settings import MatchConfig
 from pxrd_backend.config.paths import resolve_project_path
 from pxrd_backend.config.platform import worker_start_method
@@ -173,9 +166,6 @@ def run_matching_pipeline(
     guard = cfg.guard_params()
 
     check()
-    stage.begin("Loading composition CSV")
-    composition_lookup = load_composition_lookup(cfg.composition_file, log, cancel_check, stage.update)
-    check()
 
     subclass_edges = np.linspace(
         float(np.min(exp_d)),
@@ -192,6 +182,14 @@ def run_matching_pipeline(
     flat_d, flat_i, offsets, names, cached_wavelength = open_parent_memmaps(cfg)
     number_of_structures = names.size
     log(f"Cached structures:  {number_of_structures:,}")
+    stage.begin("Opening embedded compositions")
+    compositions = PackedCompositions.open(cfg.resolved_mmap_dir(), number_of_structures, check)
+    known = compositions.coverage(check)
+    log(f"Embedded full compositions: {known:,}/{number_of_structures:,} structures; "
+        f"{compositions.formula_count - 1:,} unique formulas.")
+    if known != number_of_structures:
+        log(f"Unknown compositions: {number_of_structures - known:,}; retained in bulk matching "
+            "but unavailable for chemistry searches.")
 
     # ------------------------------------------------------------
     # Element-exclusion filter: drop any structure whose composition
@@ -202,15 +200,8 @@ def run_matching_pipeline(
     # directly regardless of the exclusion list.
     # ------------------------------------------------------------
     if excluded_elements:
-        stage.begin("Resolving structure compositions", number_of_structures, "structures")
-        structure_compositions = build_structure_composition_index(
-            names, composition_lookup, cancel_check, stage.update
-        )
-        stage.begin("Filtering excluded elements", number_of_structures, "structures")
-        included_indices = filter_excluded_structures(
-            structure_compositions, excluded_elements, cancel_check, stage.update
-        )
-        del structure_compositions
+        stage.begin("Filtering excluded elements", compositions.formula_count - 1, "formulas")
+        included_indices = compositions.filter_excluded(excluded_elements, check, stage.update)
         log(
             f"Excluding structures containing: {', '.join(sorted(excluded_elements))} -- "
             f"kept {included_indices.size:,} / {number_of_structures:,} structures."
@@ -223,12 +214,10 @@ def run_matching_pipeline(
     else:
         included_indices = np.arange(number_of_structures, dtype=np.int64)
 
-    target_indices: list[int] = []
+    target_indices = np.empty(0, dtype=np.int64)
     if cfg.target_composition_known:
         stage.begin("Searching target composition", number_of_structures, "structures", cfg.target_composition)
-        target_indices = find_structures_by_composition(
-            names, composition_lookup, cfg.target_composition, cancel_check, stage.update
-        )
+        target_indices = compositions.find_exact(cfg.target_composition, check, stage.update)
         log(
             f"Found {len(target_indices):,} cached structure(s) "
             f"with composition '{cfg.target_composition}'."
@@ -257,9 +246,7 @@ def run_matching_pipeline(
     if cfg.compositional_guess_enabled and cfg.compositional_guess_composition.strip():
         stage.begin("Searching compositional guesses", number_of_structures, "structures",
                     cfg.compositional_guess_composition)
-        guess_indices = find_structures_by_reduced_composition(
-            names, composition_lookup, cfg.compositional_guess_composition, cancel_check, stage.update
-        )
+        guess_indices = compositions.find_reduced(cfg.compositional_guess_composition, check, stage.update)
         stage.begin("Building compositional-guess results", len(guess_indices), "structures")
         for i, structure_index in enumerate(guess_indices):
             if i % 512 == 0:
@@ -270,7 +257,7 @@ def run_matching_pipeline(
                 (
                     get_id(full_name),
                     full_name,
-                    get_composition(full_name, composition_lookup),
+                    compositions.for_structure(int(structure_index)),
                     int(structure_index),
                 )
             )
@@ -435,7 +422,8 @@ def run_matching_pipeline(
                     "rank": rank,
                     "of": number_of_structures_scored,
                     "percentile": percentile,
-                    "structure_index": structure_index,
+                    "structure_index": int(structure_index),
+                    "composition": compositions.for_structure(int(structure_index)),
                 }
             )
 
@@ -446,7 +434,7 @@ def run_matching_pipeline(
     ):
         full_name = str(names[structure_index]).strip()
         display_id = get_id(full_name)
-        composition = get_composition(full_name, composition_lookup)
+        composition = compositions.for_structure(int(structure_index))
         top_rows.append(
             (
                 rank,

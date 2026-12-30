@@ -1,6 +1,5 @@
 {
-  "cache_file": "data/smallCukaCache.npz",
-  "composition_file": "data/cif_composition_list.csv",
+  "cache_file": "data/CompositionCukaCache.npz",
   "mmap_dir": null,
   "nproc": null,
   "ranges_per_process": 4,

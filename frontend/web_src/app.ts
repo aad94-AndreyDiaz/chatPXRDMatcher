@@ -52,7 +52,7 @@ let pollInFlight: Promise<void> | undefined;
 let rowsRequest = 0;
 let plotRequest = 0;
 let fieldsVersion = 0;
-const discoveryVersions: Record<ReferenceKey, number> = {cache_file: 0, composition_file: 0};
+const discoveryVersions: Record<ReferenceKey, number> = {cache_file: 0};
 const pageSize = 100;
 const groupLinks = new Map<string, HTMLAnchorElement>();
 
@@ -245,7 +245,6 @@ async function discover(keys: ReferenceKey[]): Promise<void> {
 }
 function discoverDefaults(): void {
   const keys: ReferenceKey[] = ["cache_file"];
-  if (initial.match.composition_file) keys.push("composition_file");
   void discover(keys);
 }
 
@@ -550,7 +549,7 @@ async function showRows(keep = false): Promise<void> {
     tr.tabIndex = 0;
     const values = [
       result.rank ?? "—", result.display_id,
-      result.composition ?? initial.match.target_composition ?? "—",
+      result.composition ?? "—",
       result.score == null ? "—" : result.score.toFixed(6),
       result.percentile === undefined ? "—" : result.percentile.toFixed(2) + "%"
     ];

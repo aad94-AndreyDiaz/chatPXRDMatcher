@@ -152,7 +152,7 @@ class SettingsMixin:
             return var
 
         row(
-            "Cache file (.npz):",
+            "Composition-enabled cache (.npz):",
             "cache_file",
             self.cfg.cache_file,
             0,
@@ -160,78 +160,70 @@ class SettingsMixin:
             discover=True,
         )
         row(
-            "Composition CSV:",
-            "composition_file",
-            self.cfg.composition_file,
-            1,
-            browse=True,
-            discover=True,
-        )
-        row(
             "Mmap dir (blank = auto):",
             "mmap_dir",
             self.cfg.mmap_dir,
-            2,
+            1,
         )
 
         row(
             "Wavelength (A):",
             "wavelength",
             self.cfg.wavelength,
-            3,
+            2,
         )
         row(
             "2theta tolerance (deg):",
             "two_theta_tolerance",
             self.cfg.two_theta_tolerance,
-            4,
+            3,
         )
         row(
             "Subclass strata count:",
             "subclass_count",
             self.cfg.subclass_count,
-            5,
+            4,
         )
         row(
             "Top N to report:",
             "top_n",
             self.cfg.top_n,
-            6,
+            5,
         )
 
         row(
             "Intensity match threshold:",
             "intensity_match_threshold",
             self.cfg.intensity_match_threshold,
-            3,
+            2,
             c=1,
         )
         row(
             "Intensity quality (near):",
             "intensity_quality_near",
             self.cfg.intensity_quality_near,
-            4,
+            3,
             c=1,
         )
         row(
             "Intensity quality (floor):",
             "intensity_quality_floor",
             self.cfg.intensity_quality_floor,
-            5,
+            4,
             c=1,
         )
         row(
             "Intensity quality decay:",
             "intensity_quality_decay",
             self.cfg.intensity_quality_decay,
-            6,
+            5,
             c=1,
         )
         row(
             "Missing-peak penalty:",
             "missing_peak_penalty",
             self.cfg.missing_peak_penalty,
-            7,
+            6,
             c=1,
         )
 
@@ -239,13 +231,13 @@ class SettingsMixin:
             "Worker processes:",
             "nproc",
             self.cfg.nproc,
-            8,
+            7,
         )
         row(
             "Ranges per process:",
             "ranges_per_process",
             self.cfg.ranges_per_process,
-            9,
+            8,
         )
 
         self.rebuild_cache_var = tk.BooleanVar(value=self.cfg.rebuild_mmap_cache)
@@ -254,7 +246,7 @@ class SettingsMixin:
             text="Force rebuild of memory-mapped cache",
             variable=self.rebuild_cache_var,
         ).grid(
-            row=10,
+            row=9,
             column=0,
             columnspan=2,
             sticky="w",
@@ -268,7 +260,7 @@ class SettingsMixin:
             f,
             orient="horizontal",
         ).grid(
-            row=11,
+            row=10,
             column=0,
             columnspan=6,
             sticky="we",
@@ -281,7 +273,7 @@ class SettingsMixin:
             padding=8,
         )
         exclude_frame.grid(
-            row=12,
+            row=11,
             column=0,
             columnspan=6,
             sticky="we",
@@ -762,7 +754,6 @@ class SettingsMixin:
             compositional_guess_composition=guess_composition,
             excluded_elements=format_excluded_elements(excluded_elements),
             cache_file=Path(v["cache_file"].get().strip()),
-            composition_file=Path(v["composition_file"].get().strip()) if v["composition_file"].get().strip() else None,
             mmap_dir=(
                 Path(v["mmap_dir"].get().strip()) if v["mmap_dir"].get().strip() else None
             ),
@@ -779,9 +770,6 @@ class SettingsMixin:
         if not cfg.cache_file.is_file():
             raise ValueError("Could not find data folder: PXRD cache is missing. "
                              "Use ▶ to find it, browse, or enter a valid file path.")
-        if cfg.composition_file is not None and not cfg.composition_file.is_file():
-            raise ValueError("Could not find data folder: composition CSV is missing. "
-                             "Use ▶ to find it or clear the optional composition field.")
         return cfg
 
     def _generate_perturbation_shifts(self, cfg: MatchConfig) -> np.ndarray:

@@ -135,13 +135,6 @@ BIBLIOGRAPHY = [
         "citation": "[Citation placeholder]",
         "url": "https://alexandria.icams.rub.de",
     },
-    {
-        "tags": "(composition list)",
-        "full_name": "Composition CSV (cif_composition_list.csv)",
-        "description": "[Description placeholder -- how the composition list was built]",
-        "citation": "[Citation placeholder]",
-        "url": "",
-    },
 ]
 
 
