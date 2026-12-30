@@ -55,6 +55,9 @@ let fieldsVersion = 0;
 const discoveryVersions: Record<ReferenceKey, number> = {cache_file: 0};
 const pageSize = 100;
 const groupLinks = new Map<string, HTMLAnchorElement>();
+const workspaceLayout = setupWorkspaceLayout(() => {
+  if (displayed && activeTab === "analysis-workspace") draw(displayed);
+});
 
 function tab(name: string): void {
   activeTab = name;
@@ -67,7 +70,7 @@ function tab(name: string): void {
   for (const panel of document.querySelectorAll<HTMLElement>(".panel")) {
     panel.hidden = panel.id !== name;
   }
-  if (name === "analysis-workspace") { draw(displayed); updateGroupHighlight(); }
+  if (name === "analysis-workspace") { workspaceLayout.refresh(); draw(displayed); updateGroupHighlight(); }
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
   button.onclick = () => tab(button.dataset.tab ?? "analysis-workspace");
@@ -614,9 +617,6 @@ btn("next").onclick = () => {
 select("xaxis").onchange = select("yaxis").onchange = () => {
   if (selected !== null) void selectRow(selected, selectedName).catch(showError);
 };
-window.addEventListener("resize", () => {
-  if (displayed && activeTab === "analysis-workspace") draw(displayed);
-});
 
 async function searchComposition(): Promise<void> {
   try {

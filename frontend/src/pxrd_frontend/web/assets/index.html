@@ -110,10 +110,20 @@
         </div>
       </section>
 
+      <div id="workspace-width-divider" class="pane-divider width-divider" role="separator"
+           aria-label="Resize results and settings width" aria-orientation="vertical"
+           aria-controls="results settings" aria-valuemin="30" aria-valuemax="75" aria-valuenow="63"
+           tabindex="0" title="Drag left or right to resize panels. Double-click to reset.">
+        <span class="divider-grip" aria-hidden="true"></span>
+      </div>
+
       <section id="settings" class="workspace-pane settings-pane" aria-labelledby="settings-title">
         <div class="pane-heading">
           <h2 id="settings-title">Settings</h2>
-          <button type="button" class="text-button" id="reset" disabled>Reset defaults</button>
+          <div class="actions">
+            <button type="button" class="text-button layout-reset" id="reset-layout" title="Restore default panel sizes">Reset layout</button>
+            <button type="button" class="text-button" id="reset" disabled>Reset defaults</button>
+          </div>
         </div>
         <div class="settings-layout">
           <nav id="section-nav" class="section-nav settings-sections" aria-label="Configuration sections"></nav>
@@ -121,6 +131,12 @@
         </div>
       </section>
 
+      <div id="workspace-height-divider" class="pane-divider height-divider" role="separator"
+           aria-label="Resize workspace height" aria-orientation="horizontal"
+           aria-controls="results settings" aria-valuemin="820" aria-valuemax="3000" aria-valuenow="1080"
+           tabindex="0" title="Drag up or down to change panel height. Double-click to reset.">
+        <span class="divider-grip" aria-hidden="true"></span>
+      </div>
     </section>
 
     <section id="log" class="panel" aria-labelledby="log-title" hidden>
@@ -150,7 +166,7 @@
       <div class="panel-heading"><div><h2 id="help-title">Using PXRD Matcher</h2><p>Prepare a matching run and inspect its results.</p></div></div>
       <div class="help-grid">
         <article class="help-card"><h3>Reference data</h3><p>Browse opens the operating system’s file picker for experimental patterns and reference files. Paths are used directly without copying data. On a headless service, enter reference paths manually or use the reference-file arrow; experimental Browse uses the browser’s native picker instead.</p></article>
-        <article class="help-card"><h3>Matching and plots</h3><p>Matching uses the native Numba kernels, memory-mapped cache and multiprocessing engine. Results and settings are shown together in the Workspace. Use Stop to cancel the current matching batch. Select a result to compare peaks or save reports.</p></article>
+        <article class="help-card"><h3>Matching and plots</h3><p>Matching uses the native Numba kernels, memory-mapped cache and multiprocessing engine. Results and settings are shown together in the Workspace. Drag the center divider to change their widths or the bottom divider to change their height. The dividers also support arrow keys; double-click or choose Reset layout to restore defaults. Use Stop to cancel the current matching batch. Select a result to compare peaks or save reports.</p></article>
         <article class="help-card"><h3>Settings and perturbation</h3><p>Changes in Settings apply to the next run. When perturbations are enabled, each shift has its own results and automatically named export files. The selected PXRD cache must contain embedded full compositions (schema v1). Unknown compositions are retained in bulk matching but not returned by chemistry searches.</p></article>
         <article class="help-card"><h3>Local computing</h3><p>All computations and reference files remain in the current machine or container. If using a container, mount the directories containing your data.</p></article>
       </div>

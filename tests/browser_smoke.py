@@ -100,6 +100,43 @@ def main():
                     right = page.locator("#settings").bounding_box()
                     assert left["x"] + left["width"] <= right["x"], "Results must be left of settings"
                     assert abs(left["y"] - right["y"]) < 2, "Panes must share a row"
+                    # Wide, tall, adjustable workspace; no desktop width cap.
+                    assert left["height"] >= 1080 and left["height"] == right["height"]
+                    page.set_viewport_size({"width": 2400, "height": 1200})
+                    expect(page.locator("#workspace-width-divider")).to_be_visible()
+                    assert page.locator("#analysis-workspace").bounding_box()["width"] > 2300
+                    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                    page.set_viewport_size({"width": 1440, "height": 1000})
+                    left = page.locator("#results").bounding_box()
+                    divider = page.locator("#workspace-width-divider")
+                    divider.scroll_into_view_if_needed()
+                    bounds = divider.bounding_box()
+                    # Use the visible part of the vertical handle, not its full center
+                    # when the panel extends past the viewport.
+                    y = max(10, min(bounds["y"] + bounds["height"] / 2, 950))
+                    x = bounds["x"] + bounds["width"] / 2
+                    page.mouse.move(x, y)
+                    page.mouse.down()
+                    page.mouse.move(x + 100, y, steps=8)
+                    page.mouse.up()
+                    wider = page.locator("#results").bounding_box()["width"]
+                    assert wider > left["width"] + 85
+                    assert page.locator("#settings").bounding_box()["width"] >= 359
+                    divider.focus()
+                    page.keyboard.press("ArrowLeft")
+                    keyboard_width = page.locator("#results").bounding_box()["width"]
+                    assert keyboard_width < wider - 10
+                    # The chosen layout is persisted locally across reloads.
+                    page.reload()
+                    expect(page.locator("#status")).to_have_text("Ready", timeout=15000)
+                    assert abs(page.locator("#results").bounding_box()["width"] - keyboard_width) < 5
+                    height = page.locator("#results").bounding_box()["height"]
+                    page.locator("#workspace-height-divider").focus()
+                    page.keyboard.press("ArrowDown")
+                    assert page.locator("#results").bounding_box()["height"] >= height + 47
+                    page.locator("#reset-layout").click()
+                    assert abs(page.locator("#results").bounding_box()["width"] - left["width"]) < 5
+                    assert page.locator("#results").bounding_box()["height"] == height
                     page.locator("#section-nav a").last.click()
                     expect(page.locator("#output_matchlist")).to_be_in_viewport()
                     assert page.locator("#fields").evaluate("(el) => el.scrollTop") > 0
@@ -112,6 +149,8 @@ def main():
                     page.set_viewport_size({"width": 390, "height": 844})
                     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Mobile page overflows"
                     assert page.locator("#results").bounding_box()["y"] < page.locator("#settings").bounding_box()["y"]
+                    expect(page.locator("#workspace-width-divider")).to_be_hidden()
+                    expect(page.locator("#workspace-height-divider")).to_be_hidden()
                     if args.screenshots:
                         page.screenshot(path=str(args.screenshots / "settings-mobile.png"), full_page=False)
                     page.set_viewport_size({"width": 1440, "height": 1000})
@@ -176,6 +215,13 @@ def main():
                     expect(page.locator("#runs option")).to_have_count(3)
                     expect(page.locator("#rows tr")).to_have_count(2)
                     expect(page.locator("#plot")).to_be_visible()
+                    # Resizing the results pane redraws the existing canvas at
+                    # the new dimensions, rather than stretching an old image.
+                    old_plot_width = page.locator("#plot").evaluate("(el) => el.width")
+                    page.locator("#workspace-width-divider").focus()
+                    page.keyboard.press("Shift+ArrowRight")
+                    page.wait_for_function("(old) => document.getElementById('plot').width > old", arg=old_plot_width)
+                    page.locator("#reset-layout").click()
                     page.locator("#runs").select_option("1")
                     page.locator("#kind").select_option("target")
                     expect(page.locator("#rows tr")).to_have_count(1)

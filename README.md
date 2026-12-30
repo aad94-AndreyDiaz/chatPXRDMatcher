@@ -343,11 +343,22 @@ display an indeterminate indicator and elapsed stage time. The activity log
 also receives periodic progress updates. Repeated runs reuse validated
 memory maps while decoding full formulas only as needed.
 
+## Resizing the analysis workspace
+
+The browser Workspace uses nearly the full screen width. Drag the vertical
+divider between Results & plots and Settings to adjust their relative widths.
+Drag the horizontal handle beneath the panels to make both panels taller or
+shorter; the page can scroll beyond the viewport. Keyboard users can focus a
+divider and use the arrow keys (Shift for larger steps). Double-click a divider
+to restore that dimension, or click **Reset layout** to restore both. Panel
+sizes are remembered by the local browser, separately from matching defaults.
+On narrow screens the panels stack vertically with normal page scrolling.
+
 ## Browser frontend development
 
 The browser interface uses a framework-free, strict TypeScript implementation
 in `frontend/web_src/` with separate API contracts, settings definitions,
-plot renderer, and application controller. HTML/CSS and the generated
+plot renderer, workspace layout controller, and application controller. HTML/CSS and the generated
 `app.js` are served from `frontend/src/pxrd_frontend/web/assets/`.
 Only the developer build requires Node.js/npm:
 
