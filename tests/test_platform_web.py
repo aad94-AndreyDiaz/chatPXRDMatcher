@@ -189,7 +189,9 @@ class WebTests(unittest.TestCase):
                     entered = threading.Event()
                     allow_cleanup = threading.Event()
 
-                    def waiting_pipeline(*args, cancel_check, **kwargs):
+                    def waiting_pipeline(*args, cancel_check, stage_cb, **kwargs):
+                        stage_cb({"name": "Loading composition CSV", "completed": 1048576,
+                                  "total": 4194304, "unit": "bytes", "detail": "8,192 rows processed"})
                         entered.set()
                         if not allow_cleanup.wait(timeout=10):
                             raise RuntimeError("Cancellation test timed out")
@@ -201,6 +203,11 @@ class WebTests(unittest.TestCase):
                         self.assertTrue(entered.wait(timeout=5))
                         run_generation = started["generation"]
                         try:
+                            stage = request("/api/status")["stage"]
+                            self.assertEqual(stage["name"], "Loading composition CSV")
+                            self.assertEqual(stage["completed"], 1048576)
+                            self.assertEqual(stage["total"], 4194304)
+                            self.assertGreaterEqual(stage["elapsed_seconds"], 0)
                             request("/api/stop", {"generation": run_generation}, authenticated=False, expected=403)
                             request("/api/stop", {"generation": run_generation - 1}, expected=400)
                             self.assertEqual(request("/api/stop", {"generation": run_generation})["state"], "stopping")

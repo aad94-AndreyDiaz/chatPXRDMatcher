@@ -31,10 +31,19 @@ interface MatchingRun {
   target: number;
 }
 type RunState = "idle" | "running" | "stopping" | "stopped" | "done" | "error";
+interface MatchingStage {
+  name: string;
+  completed: number;
+  total: number | null;
+  unit: string;
+  detail: string;
+  elapsed_seconds: number;
+}
 interface MatchingStatus {
   state: RunState;
   error: string;
   progress: [number, number, number, number];
+  stage?: MatchingStage | null;
   generation: number;
   logs: string[];
   runs: MatchingRun[];

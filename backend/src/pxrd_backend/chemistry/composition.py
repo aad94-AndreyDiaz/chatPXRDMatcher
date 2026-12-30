@@ -187,12 +187,16 @@ def generate_lookup_keys(name: str) -> list[str]:
     return keys
 
 
-def load_composition_lookup(composition_file: Path | None, log, cancel_check=None) -> dict[str, str]:
+def load_composition_lookup(composition_file: Path | None, log, cancel_check=None, progress=None) -> dict[str, str]:
     if not composition_file or not Path(composition_file).exists():
         log(f"Composition file not found (skipping compositions): {composition_file}")
         return {}
 
     lookup: dict[str, str] = {}
+    file_bytes = Path(composition_file).stat().st_size
+    log(f"Loading composition CSV: {composition_file} ({file_bytes / 1024**3:,.2f} GiB)")
+    if progress:
+        progress(0, file_bytes, "bytes", "Reading CSV")
 
     with open(
         composition_file, "r", encoding="utf-8", errors="replace", newline=""
@@ -219,9 +223,16 @@ def load_composition_lookup(composition_file: Path | None, log, cancel_check=Non
             )
             return {}
 
+        rows_read = 0
         for index, row in enumerate(reader):
+            rows_read = index + 1
             if cancel_check is not None and index % 512 == 0:
                 cancel_check()
+            if progress and index % 8192 == 0:
+                # The binary buffer's position counts bytes read (with small
+                # read-ahead), even while TextIOWrapper's CSV iterator is active.
+                progress(min(f.buffer.tell(), file_bytes), file_bytes, "bytes",
+                         f"{index:,} rows processed · {len(lookup):,} lookup keys")
             filename = normalize_filename(row[filename_column])
             composition = row["reduced_composition"].strip()
 
@@ -245,6 +256,9 @@ def load_composition_lookup(composition_file: Path | None, log, cancel_check=Non
             for alias in generate_lookup_keys(filename):
                 lookup.setdefault(alias, composition)
 
+    if progress:
+        progress(file_bytes, file_bytes, "bytes",
+                 f"{rows_read:,} rows processed · {len(lookup):,} lookup keys")
     log(f"Loaded {len(lookup):,} filename/alias -> composition mappings.")
 
     return lookup
@@ -264,7 +278,7 @@ def get_composition(cached_name: str, composition_lookup: dict[str, str]) -> str
 
 
 def find_structures_by_composition(
-    names, composition_lookup, target_composition, cancel_check=None
+    names, composition_lookup, target_composition, cancel_check=None, progress=None
 ) -> list[int]:
     """
     Find every cached structure whose composition matches
@@ -286,6 +300,8 @@ def find_structures_by_composition(
     matches = []
 
     for index in range(names.size):
+        if progress and index % 8192 == 0:
+            progress(index, names.size, "structures")
         if cancel_check is not None and index % 512 == 0:
             cancel_check()
         full_name = str(names[index]).strip()
@@ -298,6 +314,8 @@ def find_structures_by_composition(
         if normalize_formula_to_hill(composition) == target_normalized:
             matches.append(index)
 
+    if progress:
+        progress(names.size, names.size, "structures")
     return matches
 
 
@@ -372,6 +390,7 @@ def find_structures_by_reduced_composition(
     composition_lookup: dict[str, str],
     guess_composition: str,
     cancel_check=None,
+    progress=None,
 ) -> list[int]:
     """
     Compositional Guess bucket: every cached structure whose
@@ -386,6 +405,8 @@ def find_structures_by_reduced_composition(
     matches = []
 
     for index in range(names.size):
+        if progress and index % 8192 == 0:
+            progress(index, names.size, "structures")
         if cancel_check is not None and index % 512 == 0:
             cancel_check()
         full_name = str(names[index]).strip()
@@ -398,6 +419,8 @@ def find_structures_by_reduced_composition(
         if reduced_hill_key(composition) == target_key:
             matches.append(index)
 
+    if progress:
+        progress(names.size, names.size, "structures")
     return matches
 
 
@@ -405,6 +428,7 @@ def build_structure_composition_index(
     names,
     composition_lookup: dict[str, str],
     cancel_check=None,
+    progress=None,
 ) -> list[str]:
     """
     Resolve every cached structure's composition once, in cache
@@ -414,9 +438,13 @@ def build_structure_composition_index(
     """
     resolved = []
     for index, name in enumerate(names):
+        if progress and index % 8192 == 0:
+            progress(index, names.size, "structures")
         if cancel_check is not None and index % 512 == 0:
             cancel_check()
         resolved.append(get_composition(str(name).strip(), composition_lookup))
+    if progress:
+        progress(names.size, names.size, "structures")
     return resolved
 
 
@@ -424,6 +452,7 @@ def filter_excluded_structures(
     compositions: list[str],
     excluded_elements: set[str],
     cancel_check=None,
+    progress=None,
 ) -> np.ndarray:
     """
     Return the int64 array of structure indices (positions into
@@ -439,8 +468,12 @@ def filter_excluded_structures(
 
     kept = []
     for index, composition in enumerate(compositions):
+        if progress and index % 8192 == 0:
+            progress(index, len(compositions), "structures")
         if cancel_check is not None and index % 512 == 0:
             cancel_check()
         if not composition_has_excluded_element(composition, excluded_elements):
             kept.append(index)
+    if progress:
+        progress(len(compositions), len(compositions), "structures")
     return np.asarray(kept, dtype=np.int64)

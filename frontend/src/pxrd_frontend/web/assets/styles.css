@@ -246,3 +246,15 @@ canvas { width: 100%; height: auto; display: block; }
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* Progress describes the real current stage, not an estimated overall time. */
+.progressrow { flex-wrap: wrap; }
+.run-status { min-width: 0; white-space: normal; }
+.progressrow progress { min-width: 70px; }
+.progress-value { white-space: nowrap; }
+.progress-detail { flex: 0 0 100%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+progress:indeterminate { background: linear-gradient(90deg, #e1e8f0 0%, #175eac 50%, #e1e8f0 100%); background-size: 200% 100%; animation: stage-progress 1.5s linear infinite; }
+progress:indeterminate::-webkit-progress-bar { background: transparent; }
+progress:indeterminate::-moz-progress-bar { background: transparent; }
+@keyframes stage-progress { from { background-position: 200% 0; } to { background-position: 0% 0; } }
+@media (prefers-reduced-motion: reduce) { progress:indeterminate { animation: none; } }

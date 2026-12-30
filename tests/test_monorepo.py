@@ -149,10 +149,12 @@ class PipelineTests(unittest.TestCase):
                 compositional_guess_composition="Cu2O2",
             )
             progress = []
+            stages = []
             # Exercise the portable spawn path on Linux as well as Windows.
             with patch("pxrd_backend.matching.pipeline.get_context", return_value=get_context("spawn")):
                 result = run_matching_pipeline(cfg, Path("data/experiment.xy"), lambda _: None,
-                                               lambda done, total: progress.append((done, total)))
+                                               lambda done, total: progress.append((done, total)),
+                                               stage_cb=stages.append)
             self.assertEqual(result.number_of_structures, 3)
             self.assertEqual(result.number_of_structures_scored, 2)
             self.assertEqual(result.top_rows[0][2], "OQMD_structure_1")
@@ -160,6 +162,14 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual({row[1] for row in result.compositional_guess_bucket},
                              {"OQMD_structure_1", "OQMD_structure_2"})
             self.assertEqual(progress[-1][0], progress[-1][1])
+            self.assertTrue(any(s["name"] == "Loading composition CSV" and s["total"] > 0
+                                for s in stages if s["total"] is not None))
+            self.assertTrue(any(s["name"] == "Preparing PXRD cache" and s["unit"] == "bytes"
+                                for s in stages))
+            self.assertTrue(any(s["name"] == "Filtering excluded elements" and s["completed"] == 3
+                                for s in stages))
+            self.assertTrue(any(s["name"] == "Scoring structures" and
+                                s["completed"] == s["total"] == 2 for s in stages))
             self.assertTrue(mmap_cache_is_valid(cfg.resolved_mmap_dir(), cfg.wavelength))
             x, _, y = get_pattern_for_structure(0, result.offsets, result.flat_d,
                                                  result.flat_i, result.wavelength)

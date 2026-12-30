@@ -62,6 +62,7 @@ chatPXRDMatcher/
 │       │   └── experimental.py            # Experimental pattern parsing/conversion
 │       ├── matching/
 │       │   ├── pipeline.py                # Multiprocess matching orchestration
+│       │   ├── progress.py                # Rate-limited stage telemetry
 │       │   └── scoring.py                 # Numba scoring kernels and workers
 │       └── reporting/
 │           └── matchlist.py               # Ranked CSV report writer
@@ -82,6 +83,7 @@ chatPXRDMatcher/
 │   ├── test_platform_web.py               # CPU/platform and local HTTP integration
 │   ├── test_reference_discovery.py        # Reference lookup regression
 │   ├── test_runtime_defaults.py           # Runtime preset and search flow tests
+│   ├── test_stage_progress.py             # CSV and scoring progress regression
 │   └── browser_smoke.py                   # Chromium UI and end-to-end workflow
 ├── .github/
 │   └── workflows/
@@ -319,6 +321,19 @@ and keep the extracted folder intact). The single-file build produces
 format; provide it separately. Use `--rebuild-env` to recreate the build
 environment or `--env-file` to explicitly override versions with a Conda
 YAML export. No source copying or Windows-specific text patching is required.
+
+## Understanding progress on large datasets
+
+The progress indicator reports the current stage rather than an estimated
+percentage for the entire run. Large composition CSV files report bytes read
+and rows processed; initial cache extraction reports bytes written; composition
+resolution and filtering report structures visited. Scoring reports actual
+structures processed even when using one worker and a single range.
+First-run Numba compilation and other stages without a measurable total
+display an indeterminate indicator and elapsed stage time. The activity log
+also receives periodic progress updates. If loading a large CSV is unusually
+slow, check memory and disk activity: building the filename/alias lookup can
+require substantially more memory than the CSV's file size.
 
 ## Browser frontend development
 

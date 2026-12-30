@@ -261,6 +261,7 @@ def score_range_keep_top_n_subclass(
     flat_d, flat_intensity, offsets, indices, position_start, position_end,
     thr, near, floor, decay, missing_penalty,
     top_n, target_scores, subclass_edges, guard,
+    progress=None, progress_slot=0,
 ):
     """
     Score every structure named by indices[position_start:position_end]
@@ -278,6 +279,10 @@ def score_range_keep_top_n_subclass(
     target_beat_counts = np.zeros(n_targets, dtype=np.int64)
 
     for position in range(position_start, position_end):
+        # Report only every 1024 structures, without changing local top-N,
+        # comparison order, or target ranking. Each range owns a separate slot.
+        if progress is not None and (position - position_start) % 1024 == 0:
+            progress[progress_slot] = position - position_start
         structure_index = indices[position]
         peak_start = int(offsets[structure_index])
         peak_end = int(offsets[structure_index + 1])
@@ -306,6 +311,8 @@ def score_range_keep_top_n_subclass(
         local_scores[insert_at] = score
         local_indices[insert_at] = structure_index
 
+    if progress is not None:
+        progress[progress_slot] = position_end - position_start
     return local_scores, local_indices, local_count, target_beat_counts
 
 
@@ -330,14 +337,15 @@ WORKER_FLOOR = None
 WORKER_DECAY = None
 WORKER_MISSING_PENALTY = None
 WORKER_TOP_N = None
+WORKER_PROGRESS = None
 
 
 def initialize_worker(mmap_dir_str, exp_d, exp_i, exp_tol_minus, exp_tol_plus,
                        target_scores, subclass_edges, indices,
-                       thr, near, floor, decay, missing_penalty, top_n, guard):
+                       thr, near, floor, decay, missing_penalty, top_n, guard, progress=None):
     global WORKER_FLAT_D, WORKER_FLAT_I, WORKER_OFFSETS, WORKER_INDICES
     global WORKER_EXP_D, WORKER_EXP_I, WORKER_EXP_TOL_MINUS, WORKER_EXP_TOL_PLUS
-    global WORKER_TARGET_SCORES, WORKER_SUBCLASS_EDGES, WORKER_GUARD
+    global WORKER_TARGET_SCORES, WORKER_SUBCLASS_EDGES, WORKER_GUARD, WORKER_PROGRESS
     global WORKER_THR, WORKER_NEAR, WORKER_FLOOR, WORKER_DECAY, WORKER_MISSING_PENALTY, WORKER_TOP_N
 
     set_num_threads(1)
@@ -356,6 +364,7 @@ def initialize_worker(mmap_dir_str, exp_d, exp_i, exp_tol_minus, exp_tol_plus,
     WORKER_TARGET_SCORES = np.ascontiguousarray(target_scores, dtype=np.float64)
     WORKER_SUBCLASS_EDGES = np.ascontiguousarray(subclass_edges, dtype=np.float64)
     WORKER_GUARD = np.ascontiguousarray(guard, dtype=np.float64)
+    WORKER_PROGRESS = np.frombuffer(progress, dtype=np.int64) if progress is not None else None
 
     WORKER_THR = thr
     WORKER_NEAR = near
@@ -371,7 +380,11 @@ def process_structure_range(position_range):
     worker's `indices` array (see initialize_worker), not necessarily
     raw structure indices -- see score_range_keep_top_n_subclass.
     """
-    position_start, position_end = position_range
+    if len(position_range) == 3:
+        progress_slot, position_start, position_end = position_range
+    else:
+        progress_slot = 0
+        position_start, position_end = position_range
     start_time = time.time()
 
     scores, indices, count, target_beat_counts = score_range_keep_top_n_subclass(
@@ -380,7 +393,7 @@ def process_structure_range(position_range):
         position_start, position_end,
         WORKER_THR, WORKER_NEAR, WORKER_FLOOR, WORKER_DECAY,
         WORKER_MISSING_PENALTY, WORKER_TOP_N, WORKER_TARGET_SCORES,
-        WORKER_SUBCLASS_EDGES, WORKER_GUARD,
+        WORKER_SUBCLASS_EDGES, WORKER_GUARD, WORKER_PROGRESS, progress_slot,
     )
 
     elapsed = time.time() - start_time
@@ -434,5 +447,5 @@ def precompile_numba_functions(cfg: MatchConfig):
         cfg.intensity_match_threshold, cfg.intensity_quality_near,
         cfg.intensity_quality_floor, cfg.intensity_quality_decay,
         cfg.missing_peak_penalty, 1, dummy_targets, dummy_edges,
-        cfg.guard_params(),
+        cfg.guard_params(), np.zeros(1, dtype=np.int64), 0,
     )

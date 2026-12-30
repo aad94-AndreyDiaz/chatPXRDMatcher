@@ -39,6 +39,7 @@ from pxrd_backend.config.paths import resolve_project_path
 from pxrd_backend.config.platform import worker_start_method
 from pxrd_backend.chemistry.elements import composition_has_excluded_element, parse_excluded_elements
 from pxrd_backend.data.experimental import compute_experimental_d_windows, load_and_normalize_experimental
+from pxrd_backend.matching.progress import StageProgress
 from pxrd_backend.matching.scoring import (
     initialize_worker,
     merge_target_beat_counts,
@@ -92,7 +93,9 @@ def run_matching_pipeline(
     two_theta_shift: float = 0.0,
     *,
     cancel_check=None,
+    stage_cb=None,
 ) -> PipelineResult:
+    stage = StageProgress(log, stage_cb)
     check = cancel_check or (lambda: None)
     check()
     exp_path = resolve_project_path(exp_path)
@@ -131,7 +134,7 @@ def run_matching_pipeline(
     if cfg.nproc < 1:
         raise ValueError("Number of processes must be at least one.")
 
-    log("Parsing + normalizing experimental pattern...")
+    stage.begin("Parsing experimental pattern")
     exp = load_and_normalize_experimental(exp_path)
 
     # Apply the perturbation in 2theta space before converting to d-spacing.
@@ -170,7 +173,8 @@ def run_matching_pipeline(
     guard = cfg.guard_params()
 
     check()
-    composition_lookup = load_composition_lookup(cfg.composition_file, log, cancel_check)
+    stage.begin("Loading composition CSV")
+    composition_lookup = load_composition_lookup(cfg.composition_file, log, cancel_check, stage.update)
     check()
 
     subclass_edges = np.linspace(
@@ -181,7 +185,9 @@ def run_matching_pipeline(
     subclass_edges[0] -= 1e-6
     subclass_edges[-1] += 1e-6
 
-    extract_cache_members_streaming(cfg, log, cancel_check)
+    stage.begin("Preparing PXRD cache")
+    extract_cache_members_streaming(cfg, log, cancel_check, stage.update)
+    stage.begin("Opening memory-mapped cache")
     check()
     flat_d, flat_i, offsets, names, cached_wavelength = open_parent_memmaps(cfg)
     number_of_structures = names.size
@@ -196,13 +202,15 @@ def run_matching_pipeline(
     # directly regardless of the exclusion list.
     # ------------------------------------------------------------
     if excluded_elements:
-        log("Resolving compositions for element-exclusion filter...")
+        stage.begin("Resolving structure compositions", number_of_structures, "structures")
         structure_compositions = build_structure_composition_index(
-            names, composition_lookup, cancel_check
+            names, composition_lookup, cancel_check, stage.update
         )
+        stage.begin("Filtering excluded elements", number_of_structures, "structures")
         included_indices = filter_excluded_structures(
-            structure_compositions, excluded_elements, cancel_check
+            structure_compositions, excluded_elements, cancel_check, stage.update
         )
+        del structure_compositions
         log(
             f"Excluding structures containing: {', '.join(sorted(excluded_elements))} -- "
             f"kept {included_indices.size:,} / {number_of_structures:,} structures."
@@ -217,9 +225,9 @@ def run_matching_pipeline(
 
     target_indices: list[int] = []
     if cfg.target_composition_known:
-        log(f"Searching cache for composition '{cfg.target_composition}'...")
+        stage.begin("Searching target composition", number_of_structures, "structures", cfg.target_composition)
         target_indices = find_structures_by_composition(
-            names, composition_lookup, cfg.target_composition, cancel_check
+            names, composition_lookup, cfg.target_composition, cancel_check, stage.update
         )
         log(
             f"Found {len(target_indices):,} cached structure(s) "
@@ -247,16 +255,16 @@ def run_matching_pipeline(
     # ------------------------------------------------------------
     compositional_guess_bucket: list = []
     if cfg.compositional_guess_enabled and cfg.compositional_guess_composition.strip():
-        log(
-            "Building compositional-guess bucket for "
-            f"'{cfg.compositional_guess_composition}'..."
-        )
+        stage.begin("Searching compositional guesses", number_of_structures, "structures",
+                    cfg.compositional_guess_composition)
         guess_indices = find_structures_by_reduced_composition(
-            names, composition_lookup, cfg.compositional_guess_composition, cancel_check
+            names, composition_lookup, cfg.compositional_guess_composition, cancel_check, stage.update
         )
+        stage.begin("Building compositional-guess results", len(guess_indices), "structures")
         for i, structure_index in enumerate(guess_indices):
             if i % 512 == 0:
                 check()
+                stage.update(i, len(guess_indices), "structures")
             full_name = str(names[structure_index]).strip()
             compositional_guess_bucket.append(
                 (
@@ -276,9 +284,12 @@ def run_matching_pipeline(
     n_targets = len(target_indices)
     target_scores = np.zeros((1, n_targets), dtype=np.float64)
 
+    if n_targets:
+        stage.begin("Scoring known target structures", n_targets, "structures")
     for i, structure_index in enumerate(target_indices):
         if i % 128 == 0:
             check()
+            stage.update(i, n_targets, "structures")
         peak_start = int(offsets[structure_index])
         peak_end = int(offsets[structure_index + 1])
         score = score_subclass(
@@ -301,6 +312,7 @@ def run_matching_pipeline(
         target_scores[0, i] = score
 
     check()
+    stage.begin("Partitioning matching work")
     requested_ranges = cfg.nproc * cfg.ranges_per_process
     structure_ranges = make_peak_balanced_ranges(
         offsets, requested_ranges, indices=included_indices
@@ -313,7 +325,7 @@ def run_matching_pipeline(
     del flat_d, flat_i
     gc.collect()
 
-    log("Precompiling Numba scoring functions...")
+    stage.begin("Compiling Numba scoring functions", detail="First-run compilation may take a while.")
     check()
     precompile_numba_functions(cfg)
     check()
@@ -324,6 +336,13 @@ def run_matching_pipeline(
     context = get_context(worker_start_method())
     log(f"Worker start method: {context.get_start_method()}")
     worker_results = []
+    # Shared counters report real per-structure work while each long range
+    # scores. Each worker updates only its assigned range's own slot.
+    shared_progress = context.RawArray("q", len(structure_ranges))
+    counters = np.frombuffer(shared_progress, dtype=np.int64)
+    total_to_score = int(included_indices.size)
+    stage.begin("Scoring structures", total_to_score, "structures",
+                "Starting worker pool; workers may compile kernels on first use.")
     mmap_dir_str = str(cfg.resolved_mmap_dir())
 
     # Pass a small pathname rather than copying millions of structure indices
@@ -352,17 +371,21 @@ def run_matching_pipeline(
                 cfg.missing_peak_penalty,
                 cfg.top_n,
                 guard,
+                shared_progress,
             ),
             maxtasksperchild=8,
         ) as pool:
             completed = 0
             pending = pool.imap_unordered(
-                process_structure_range, structure_ranges, chunksize=1,
+                process_structure_range,
+                [(i, start, end) for i, (start, end) in enumerate(structure_ranges)], chunksize=1,
             )
             while completed < len(structure_ranges):
                 # Poll between results so Stop does not wait for a long range.
                 # Raising here exits the Pool context, terminating its workers.
                 check()
+                stage.update(min(total_to_score, int(counters.sum())), total_to_score,
+                             "structures", f"{completed:,}/{len(structure_ranges):,} ranges completed")
                 try:
                     result = pending.next(timeout=0.2)
                 except PoolTimeout:
@@ -376,10 +399,13 @@ def run_matching_pipeline(
                     f"PID {result['pid']} | {result['elapsed']:,.2f} sec"
                 )
                 progress_cb(completed, len(structure_ranges))
+            stage.update(total_to_score, total_to_score, "structures",
+                         f"{completed:,}/{len(structure_ranges):,} ranges completed")
 
     check()
     scoring_elapsed = time.time() - scoring_start
 
+    stage.begin("Preparing ranked results")
     top_results = merge_worker_top_results(worker_results, cfg.top_n)
     target_beat_counts = merge_target_beat_counts(worker_results, n_targets)
 

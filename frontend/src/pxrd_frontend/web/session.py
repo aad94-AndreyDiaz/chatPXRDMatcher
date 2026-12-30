@@ -6,6 +6,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 import math
 import threading
+import time
 from typing import Any
 
 from pxrd_backend.chemistry.composition import reduced_hill_key
@@ -94,6 +95,8 @@ class LocalSession:
         self.state = "idle"
         self.error = ""
         self.progress = [0, 0, 0, 0]
+        self.stage = None
+        self.stage_started = None
         self.generation = 0
         self.cancel_event = threading.Event()
         self.desktop = dict(self.defaults.desktop)
@@ -160,6 +163,8 @@ class LocalSession:
             self.error = ""
             self.state = "running"
             self.progress = [1, len(shifts), 0, 1]
+            self.stage = {"name": "Starting matching", "completed": 0, "total": None, "unit": "", "detail": ""}
+            self.stage_started = time.monotonic()
             self.desktop = desktop
             self.generation += 1
             self.cancel_event = threading.Event()
@@ -197,8 +202,15 @@ class LocalSession:
                 def progress(done, total):
                     with self.lock:
                         self.progress = [i + 1, len(shifts), int(done), int(total)]
+                def report_stage(stage):
+                    with self.lock:
+                        if not self.stage or self.stage["name"] != stage["name"]:
+                            self.stage_started = time.monotonic()
+                        self.stage = dict(stage)
                 result = run_matching_pipeline(active_cfg, exp, self._log, progress, float(shift),
-                                               cancel_check=check)
+                                               cancel_check=check, stage_cb=report_stage)
+                report_stage({"name": "Saving results", "completed": 0, "total": None,
+                              "unit": "", "detail": "Writing CSV and PNG reports"})
                 with self.export_lock:
                     check()
                     # Once export has started, let the complete result finish writing.
@@ -230,7 +242,11 @@ class LocalSession:
 
     def status(self):
         with self.lock:
+            stage = dict(self.stage) if self.stage else None
+            if stage is not None:
+                stage["elapsed_seconds"] = max(0, int(time.monotonic() - self.stage_started)) if self.stage_started is not None else 0
             return {"state": self.state, "error": self.error, "progress": list(self.progress),
+                    "stage": stage,
                     "generation": self.generation, "logs": list(self.logs),
                     "runs": [{"id": i, "shift": r.two_theta_shift,
                               "structures": r.number_of_structures_scored,

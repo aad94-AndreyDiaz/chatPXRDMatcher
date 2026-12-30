@@ -428,21 +428,59 @@ function poll(): Promise<void> {
   pollInFlight = updateStatus().finally(() => { pollInFlight = undefined; });
   return pollInFlight;
 }
+function readableCount(value: number, unit: string): string {
+  if (unit === "bytes") {
+    const gb = value / (1024 ** 3);
+    return gb >= 1 ? gb.toFixed(2) + " GiB" : (value / (1024 ** 2)).toFixed(1) + " MiB";
+  }
+  return value.toLocaleString() + (unit ? " " + unit : "");
+}
+function readableDuration(seconds: number): string {
+  return Math.floor(seconds / 60) + "m " + (seconds % 60) + "s";
+}
+function renderProgress(status: MatchingStatus): void {
+  const stage = status.stage;
+  const bar = byId<HTMLProgressElement>("progress");
+  const value = byId("progress-value");
+  const detail = byId("progress-detail");
+  const stageActive = (status.state === "running" || status.state === "stopping") && stage;
+  const [run, runs, done, steps] = status.progress;
+  byId("status").textContent = status.state === "running"
+    ? `Run ${run}/${runs} · ${stage?.name ?? "Matching"}`
+    : status.state === "stopping" ? "Stopping…" : status.state === "stopped" ? "Stopped"
+    : status.state === "done" ? "Complete" : status.state === "error" ? "Failed" : "Ready";
+  byId("run-dot").dataset.state = status.state;
+  if (stageActive) {
+    const known = stage.total !== null && stage.total > 0;
+    if (known) {
+      const percent = Math.min(100, Math.max(0, 100 * stage.completed / (stage.total ?? 1)));
+      bar.value = percent;
+      value.textContent = Math.round(percent) + "% of stage";
+    } else {
+      bar.removeAttribute("value");
+      value.textContent = "Working…";
+    }
+    const counts = known
+      ? readableCount(stage.completed, stage.unit) + " / " + readableCount(stage.total ?? 0, stage.unit)
+      : stage.completed > 0 ? readableCount(stage.completed, stage.unit) : "";
+    detail.textContent = [counts, stage.detail, readableDuration(stage.elapsed_seconds) + " in stage"].filter(Boolean).join(" · ");
+    detail.hidden = false;
+    return;
+  }
+  const fallbackPercent = status.state === "done" ? 100 : status.state === "running" && steps
+    ? Math.min(100, Math.max(0, 100 * done / steps)) : 0;
+  bar.value = fallbackPercent;
+  value.textContent = Math.round(fallbackPercent) + "%";
+  detail.hidden = true;
+  detail.textContent = "";
+}
 async function updateStatus(): Promise<void> {
   const status = await api<MatchingStatus>("status");
   const previousState = runState;
   runState = status.state;
   currentRunGeneration = status.generation;
   updateRunControls();
-  byId("status").textContent = status.state === "running"
-    ? `Run ${status.progress[0]}/${status.progress[1]} · ${status.progress[2]}/${status.progress[3]}`
-    : status.state === "stopping" ? "Stopping…" : status.state === "stopped" ? "Stopped"
-    : status.state === "done" ? "Complete" : status.state === "error" ? "Failed" : "Ready";
-  byId("run-dot").dataset.state = status.state;
-  const [run, total, done, steps] = status.progress;
-  const percent = Math.min(100, Math.max(0, status.state === "done" ? 100 : total ? 100 * ((run - 1) + (steps ? done / steps : 0)) / total : 0));
-  byId<HTMLProgressElement>("progress").value = percent;
-  byId("progress-value").textContent = Math.round(percent) + "%";
+  renderProgress(status);
 
   const logs = byId("logs");
   const text = status.logs.join("\n") || "No matching run yet.";
