@@ -1,212 +1,288 @@
 # chatPXRDMatcher
 
-A native desktop and local-browser PXRD cache matcher for identifying candidate crystal structures
-from experimental powder X-ray diffraction patterns. The Tkinter frontend
-and browser interfaces use the same Numba-accelerated multiprocessing backend.
-All matching runs on the computer hosting the application; no cloud server,
-remote compute, or internet connection is needed after installation.
+A local research application for identifying candidate crystal structures by matching experimental powder X-ray diffraction (PXRD) peak lists against a precomputed reference database. The current browser-based interface uses a Python/Numba multiprocessing backend and a TypeScript frontend. The application is designed to run on the user's own computer or a separately configured compute host; it is not a hosted public website.
 
-## Repository outline
+The audited inorganic reference-cache snapshot contains **5,215,598 entries** from 12 database prefixes. Reference data are supplied separately from the software.
 
-```text
-chatPXRDMatcher/
-├── frontend/                              # User interfaces and runtime controls
-│   ├── package.json                       # TypeScript development scripts
-│   ├── package-lock.json                  # Locked npm development dependency
-│   ├── tsconfig.json                      # Strict TypeScript compiler configuration
-│   ├── pyproject.toml                     # Frontend Python package
-│   ├── requirements.txt                   # Frontend Python dependencies
-│   ├── web_src/                           # Modern TypeScript browser frontend
-│   │   ├── api.ts                         # Typed local backend requests/responses
-│   │   ├── app.ts                         # UI controller, navigation and interactions
-│   │   ├── settings.ts                    # Matching settings and field definitions
-│   │   └── plot.ts                        # Client-side diffraction plots
-│   └── src/pxrd_frontend/
-│       ├── web/                           # Local browser service
-│       │   ├── server.py                  # Loopback HTTP API and asset serving
-│       │   ├── native_picker.py           # Native graphical file dialogs
-│       │   ├── session.py                 # Run orchestration, progress and exports
-│       │   └── assets/
-│       │       ├── index.html             # Browser interface structure
-│       │       ├── styles.css             # Responsive visual design
-│       │       └── app.js                 # Generated TypeScript output (tracked)
-│       ├── config/
-│       │   └── runtime_defaults.py        # Shared initial runtime settings
-│       ├── app/                           # Native Tkinter fallback
-│       │   ├── launcher.py                # Desktop entry point
-│       │   └── window.py                  # Desktop application and coordination
-│       ├── components/
-│       │   └── tooltip.py                # Reusable desktop hover tooltip
-│       ├── services/
-│       │   ├── export.py                 # Desktop figure export
-│       │   └── reference_search.py       # Desktop reference search
-│       ├── views/
-│       │   ├── settings.py               # Desktop settings view
-│       │   ├── results.py                # Desktop results and plots
-│       │   └── help.py                   # Desktop help
-│       └── __main__.py                   # Python module entry point
-├── backend/                               # Shared scientific computation
-│   ├── pyproject.toml                     # Backend Python package
-│   ├── requirements.txt                  # NumPy, Numba and llvmlite dependencies
-│   └── src/pxrd_backend/
-│       ├── config/
-│       │   ├── paths.py                   # Portable runtime and reference paths
-│       │   ├── platform.py                # CPU allocation and worker policy
-│       │   └── settings.py                # Matching configuration and validation
-│       ├── chemistry/
-│       │   ├── composition.py             # Packed composition access and filtering
-│       │   └── elements.py                # Element/formula parsing and exclusion
-│       ├── data/
-│       │   ├── cache.py                   # PXRD cache extraction and memory mapping
-│       │   ├── discovery.py               # Reference-file path discovery
-│       │   └── experimental.py            # Experimental pattern parsing/conversion
-│       ├── matching/
-│       │   ├── pipeline.py                # Multiprocess matching orchestration
-│       │   ├── progress.py                # Rate-limited stage telemetry
-│       │   └── scoring.py                 # Numba scoring kernels and workers
-│       └── reporting/
-│           └── matchlist.py               # Ranked CSV report writer
-├── deployment/
-│   ├── docker/
-│   │   └── Dockerfile                     # Local browser container
-│   └── apptainer/
-│       └── pxrd.def                       # Linux/HPC container definition
-├── data/
-│   ├── README.md                          # Reference-data instructions
-│   └── [local reference data]             # User-supplied composition-enabled NPZ; ignored
-├── docs/
-│   └── architecture.md                    # Architecture and migration notes
-├── scripts/
-│   └── run_pxrd_gui.sh                    # Linux/SLURM desktop launcher
-├── tests/
-│   ├── test_monorepo.py                   # Scientific matching and package regression
-│   ├── test_platform_web.py               # CPU/platform and local HTTP integration
-│   ├── test_reference_discovery.py        # Reference lookup regression
-│   ├── test_runtime_defaults.py           # Runtime preset and search flow tests
-│   ├── test_stage_progress.py             # Composition filtering and scoring progress regression
-│   └── browser_smoke.py                   # Chromium UI and end-to-end workflow
-├── .github/
-│   └── workflows/
-│       └── platforms.yml                  # Cross-platform CI and packaging
-├── .dockerignore                         # Docker build-context exclusions
-├── .gitignore                            # Local data and generated file exclusions
-├── .pxrd-root                            # Portable checkout-root marker
-├── runtime_defaults.example.json         # Optional local settings template
-├── run_web.py                            # Modern browser launch (localhost:8765)
-├── run_pxrd.py                           # Native Tkinter fallback launch
-├── build.py                              # Cross-platform native packaging
-├── build_exe.py                          # Legacy Windows distribution builder
-└── README.md                             # Project and deployment guide
-```
+## Quick start: Windows application
 
-Python package initializer files (`__init__.py`) are omitted for readability.
-Local reference datasets, `runtime_defaults.json`, npm dependencies, Python
-environments, extracted memory maps, and build output are not tracked.
+If you have already received the current Windows distribution, you do not need Python, Node.js, or a Git checkout.
 
-**Dependency direction:** the TypeScript browser frontend communicates with
-the local Python HTTP service, which imports the shared Python backend.
-The Tkinter fallback also imports the backend directly. The backend never
-imports the frontend. TypeScript is compiled during development; Node.js is
-not needed by the deployed application.
+1. Obtain the composition-enabled reference file, `CompositionCukaCache.npz`, from the research team or your authorized research data location.
+2. Place the NPZ in your own Windows **Downloads** folder, or select its location manually in the application. Keep sufficient free disk space for the extracted memory-mapped cache.
+3. Open `PXRD_Matcher_web_windows_amd64.exe` (for 64-bit x86 Windows). If using the ZIP distribution instead, extract the entire folder before launching its executable.
+4. The application opens in your default browser at **http://127.0.0.1:8765**. Keep the launcher running.
+5. In **Workspace**, click **Browse** next to **Experimental Pattern** and select a peak-list file (normally `.DAT`).
+6. Confirm the reference cache path and matching settings, then select **Run matching**. Review the ranked results, diffraction overlays, and activity log.
 
-## Run the application
+On the first run, extracting the reference cache and compiling the numerical kernels can take time. Subsequent runs can reuse the extracted cache. To shut down the application, stop the launcher (Ctrl+C in its console).
 
-Use Python 3.10+ (3.12 recommended) with Tk for the desktop application. From the repository root, using a virtual
-environment or the desired Conda environment:
+## Run from source
+
+Python 3.10 or newer is required (3.12 recommended). Use a virtual environment or an existing Conda environment.
 
 ```bash
+git clone https://github.com/aad94-AndreyDiaz/chatPXRDMatcher.git
+cd chatPXRDMatcher
 python -m pip install -e ./backend -e ./frontend
-python run_pxrd.py
-```
-
-After installation, `python -m pxrd_frontend` also launches the application.
-On Linux, install your distribution's Python Tk package if necessary.
-An existing environment with NumPy, Numba, llvmlite, Matplotlib and Tk can
-run the root launcher without editable installations.
-
-### Wulver / Linux
-
-Activate your existing environment first (and ensure X11, VNC, or an
-OnDemand desktop is available):
-
-```bash
-module load Miniforge3
-conda activate NewDiffractGPT01
-bash /path/to/chatPXRDMatcher/scripts/run_pxrd_gui.sh
-```
-
-The shell script discovers the repository relative to itself; it does not
-assume an HPC account, mount point, or current working directory.
-
-## Local browser interface
-
-Install the same packages as the desktop application, then:
-
-```bash
 python run_web.py
 ```
 
-Open **http://127.0.0.1:8765** if the browser does not open automatically.
-The optional `--port 8766` changes the port; `--no-browser` skips opening
-the browser. After installation, `pxrd-web` is another entry point.
-Tk and a windowing system are not required to run the web interface; native host file dialogs require an available graphical desktop and dialog toolkit.
+The web launcher starts a local Python HTTP service and opens the browser. Open http://127.0.0.1:8765 manually if necessary. Use `python run_web.py --port 8766` to select a different port, or `--no-browser` to suppress automatic browser launch. The installed `pxrd-web` entry point is also available.
 
-The Workspace displays diffraction plots and ranked results on the left,
-with independently scrollable matching settings on the right (stacked on
-narrow screens). Activity log, Sources & acknowledgements, and Help have
-their own tabs. Sources & acknowledgements documents the audited inorganic reference-cache snapshot (5,215,598 entries across 12 prefixes), links its counts to grouped citations and records attribution and processing notes. Funding details remain pending. The desktop Help window shares the same catalog. Edit pxrd_frontend/source_catalog.py and run python frontend/src/pxrd_frontend/source_catalog.py to regenerate the static web content.
-**Stop** cancels the current matching batch and prevents another run until
-the engine has released its resources. Finished perturbation runs and
-their exports are retained; the interrupted run is not reported as complete.
-An individual native compilation or file export may finish before Stop takes
-effect. The scientific scoring and matching settings are unchanged.
+The legacy Tkinter desktop interface remains available through `python run_pxrd.py` (or `python -m pxrd_frontend`). It requires Tk and a graphical desktop. The web service itself can run headlessly.
 
-HTML and CSS provide the light research-database interface. The structured
-TypeScript frontend is compiled to JavaScript and renders controls, result
-tables and diffraction plots directly in your browser. A private local Python service runs the original Numba and
-multiprocessing engine. File paths, search, memory-mapped reference data,
-composition filters, perturbation runs, reported matches, plot axes and
-CSV/PNG exports use that local service. The browser does not upload the
-reference cache or run the numerical kernels itself. All **Browse** buttons
-(experimental pattern and PXRD cache) use the host operating
-system's native file dialog and return the selected original path directly.
-No files are copied or uploaded when that dialog is used; blank output paths
-therefore save beside the original experimental file. On Linux, the dialog
-uses the available GTK/KDE picker or falls back to Tk; Windows and macOS use
-Tk's native file dialog. The graphical picker is isolated from the HTTP and
-matching workers. Manual path entry and automatic reference discovery remain
-available.
+## Build the current executable
 
-When the matching service has no graphical desktop (for example a headless
-Docker or HPC run), enter reference paths accessible to the backend or use
-reference discovery. The experimental Browse control falls back to the
-browser's native picker: only the selected experimental pattern (up to
-64 MiB) is copied into `data/experimental_uploads/` in the runtime root;
-blank exports then save alongside that imported copy. Reference datasets
-are never transferred through the browser. The service binds to
-loopback with same-origin and per-process token checks; this is a single-user
-local application, not a public or multi-user web server. Stop it with Ctrl+C.
+Build on the operating system and CPU architecture for which the artifact is intended. On Windows, use a Python environment with the project dependencies and PyInstaller:
 
-## Cross-platform native packaging
-
-On the target operating system (Windows, macOS or Linux), install Python
-with Tk and the project dependencies:
-
-```bash
+```powershell
 python -m pip install -e ./backend -e ./frontend pyinstaller
-python build.py --mode both
+python build.py --mode web --onefile
 ```
 
-`--mode desktop` or `--mode web` builds just one interface. The default
-one-directory packages in `dist/` are ZIP files on Windows/macOS GUI and
-tar.gz files on Linux/macOS web. Keep the extracted package together.
-For a single executable where supported, pass `--onefile` (not the
-windowed macOS .app). Build separately for each OS and CPU architecture;
-one executable cannot run on every OS. Reference files remain separate.
-The matrix workflow tests the source on Windows, macOS and Linux and
-builds native artifacts when it is dispatched manually or a v* tag is pushed.
+The expected output on Windows x86-64 is:
 
-## Docker (local browser, no display server)
+```text
+dist/PXRD_Matcher_web_windows_amd64.exe
+```
+
+To build a folder-based distribution instead, run `python build.py --mode web`, which creates `dist/PXRD_Matcher_web_windows_amd64.zip` on that platform. Distribute the ZIP and keep the extracted files together.
+
+**Use `build.py --mode web` for the current browser application.** Running `build.py` without a mode builds the desktop fallback, and `build_exe.py` is the legacy Windows desktop builder. Use `--mode desktop` or `--mode both` only when those other distributions are wanted. macOS and Linux artifacts use their own platform and architecture names; a windowed macOS application uses the standard app bundle rather than one-file packaging.
+
+The current generated JavaScript is tracked, so Node.js is not required for a native build unless the TypeScript sources are being modified. The reference cache is never bundled into the executable.
+
+To update a source checkout, run `git pull --ff-only` and rebuild with the same command. Updating the source repository does not update previously distributed executables.
+
+## Reference cache and experimental input
+
+### Reference file
+
+The current application requires a composition-enabled NPZ cache, normally named `CompositionCukaCache.npz`. It contains simulated diffraction peaks in flat arrays (`flat_d`, `flat_i`, `offsets`), structure identifiers (`names`), wavelength metadata and packed chemical composition fields. Required composition schema version 1 includes `composition_ids`, `composition_offsets`, `composition_utf8` and `composition_schema_version`. Older diffraction-only caches are not supported.
+
+The application searches for the reference cache in the following order:
+
+1. The configured path, relative to the runtime root or absolute.
+2. The runtime root's `data/` directory, including subdirectories.
+3. The **current host user's Downloads folder**, including subdirectories. Downloads matching the configured filename and modified in the last 30 days are eligible; the newest match wins. Duplicate-download filenames such as `CompositionCukaCache (1).npz` are supported.
+
+Windows redirected Downloads locations and Linux XDG Downloads configuration are respected. This is not a developer-specific Downloads path. The search does not inspect ZIP archives or scan the entire computer. Explicit paths and files under `data/` do not have the Downloads age restriction. Use the cache field's Browse control or the search arrow to retry discovery if necessary.
+
+Relative paths resolve against the checkout root or, for frozen Windows builds, the executable's directory. `PXRD_PROJECT_ROOT` can override the runtime root. The default extracted memory-map directory is a sibling of the NPZ, typically `CompositionCukaCache.npz_mmap`. The first extraction needs additional disk space; validated memory maps are reused automatically and stale ones are rebuilt. A custom mmap location or forced rebuild can be selected in settings.
+
+### Experimental peak lists
+
+Use a two-column experimental peak list, preferably in `.DAT` format: **2θ in degrees** and relative intensity. Numeric pairs in compatible `.xy`, `.txt` and CSV files are also supported. For example:
+
+```text
+2theta intensity
+20.15 100.0
+27.42 34.5
+33.78 8.2
+```
+
+Supply detected peaks, not an entire raw diffraction profile. There is no automatic peak-finding stage in this workflow. The backend converts 2θ to d-spacing and uses square-root-normalized intensity for matching. The wavelength setting must agree with the cache wavelength; the built-in default is 1.5418 Å.
+
+In the desktop-hosted browser application, Browse opens the host OS file dialog and uses the selected original path directly. In a headless environment, experimental Browse can import a file of up to 64 MiB into `data/experimental_uploads/`. The reference NPZ must be accessible to the backend and is not uploaded through the browser.
+
+## Matching and analysis
+
+Matching uses the shared Python backend, Numba scoring kernels, memory-mapped reference arrays, and multiprocessing. The experimental pattern is divided into d-spacing subclasses. Candidate peaks are evaluated using positional tolerance, intensity agreement and missing-peak penalties; subclass scores are combined into an overall ranking.
+
+The existing subclass scoring framework includes the following safeguards:
+
+- **Subclass influence cap:** limits the overall weight contributed by any one subclass, reducing dominance from experimental peaks concentrated in one region.
+- **Unmatched simulated-peak penalty:** penalizes unexplained reference peaks above the configured intensity threshold, accounting for both their number and intensity rather than rewarding dense peak clusters.
+- **Shared-peak protection:** by default, one simulated peak cannot earn full credit for several experimental peaks. Optional shared-peak credit is configurable.
+- **Weak experimental peaks:** missing experimental peaks are penalized within their subclass, so matching strong clusters alone is insufficient evidence of a good match.
+
+These are ranking safeguards, not a guarantee of correct phase identification. Scores can be negative and are not probabilities or percentage confidence. Compare candidate overlays, missing peaks, extra reference peaks, chemistry and instrument calibration before interpreting a result.
+
+### Default application settings
+
+| Setting | Initial value |
+| --- | --- |
+| Wavelength | 1.5418 Å |
+| 2θ tolerance | 0.15° |
+| Subclass count | 5 |
+| Maximum subclass weight | 0.35 |
+| Missing-peak penalty | 1.0 |
+| Extra-peak penalty | 0.50 |
+| Extra-peak minimum intensity | 0.10 (scoring intensity scale) |
+| Shared-peak credit | 0.0 |
+| Top matches retained | 60 |
+| Worker processes | 1 |
+| Ranges per process | 1 |
+| Extraction buffer | 128 MiB |
+| Element exclusions | C |
+| Known composition / compositional guess | Disabled |
+| Experimental perturbation | Disabled |
+
+These are application startup defaults, not necessarily the independent backend API defaults. Change them in Workspace settings or set persistent startup presets as described below.
+
+### Experimental perturbation
+
+Enable perturbation when testing a possible systematic displacement of the experimental 2θ values. The application supports two modes:
+
+- **Range:** test shifts across a symmetric interval from negative to positive angles. The initial range is ±0.30° with 7 sampled shifts.
+- **Single shift:** apply exactly one signed angular shift. For example, `+0.03°` shifts the experimental peaks to higher 2θ, and `-0.03°` shifts them to lower 2θ.
+
+The original experimental input file is not rewritten. Use the results to evaluate whether a calibration correction improves agreement; a shift should not substitute for scientific validation.
+
+### Composition and results
+
+- Element exclusions filter the bulk reference search using embedded formulas.
+- A known target composition compares the complete, unreduced Hill formula and reports target candidates independently of the bulk element exclusions.
+- A compositional guess compares reduced elemental ratios and provides a separate result bucket.
+- Unknown compositions remain eligible for diffraction-only matching but cannot satisfy a chemistry query.
+
+Workspace displays ranked candidates and diffraction overlays with 2θ or d-spacing and square-root-normalized or relative intensity display options. CSV match lists and PNG plots can be exported; blank output paths resolve beside the experimental input (or its imported copy in a headless session). The activity log reports progress by stage, including cache extraction, compositional filtering and scoring, rather than a single estimated total percentage.
+
+**Stop** requests cancellation; a new run cannot start until resources have been released. Completed perturbation runs and exports are retained. A native compilation or export may need to finish before cancellation takes effect.
+
+The browser also provides Sources & acknowledgements and Help tabs. Workspace panel widths and heights can be resized, reset and remembered by the browser.
+
+## Reference sources and acknowledgements
+
+The audited inorganic reference-cache snapshot has the following distribution. These are **cache entries**, not necessarily globally unique structures or counts of the complete upstream databases. Selecting a different cache does not dynamically change this audited snapshot.
+
+| Database prefix | Source | Entries |
+| --- | --- | ---: |
+| Alex3D | Alexandria | 2,082,485 |
+| AFLOW | AFLOW | 1,920,233 |
+| OQMD | Open Quantum Materials Database | 477,332 |
+| COD | Crystallography Open Database | 344,377 |
+| PSSCAN175k | PBEsol / SCAN dataset | 176,694 |
+| MP | Materials Project | 101,693 |
+| Alex2D | Alexandria | 55,623 |
+| AlexConvHull | Alexandria | 22,439 |
+| MC3D | Materials Cloud 3D | 20,400 |
+| RRUFF | RRUFF / AMCSD | 7,191 |
+| Alex1D | Alexandria | 5,187 |
+| MC2D | Materials Cloud 2D | 1,944 |
+| **Total** | **9 source groups** | **5,215,598** |
+
+We acknowledge the researchers, maintainers and contributors of these databases. Reference structures were processed to generate simulated PXRD patterns; the original database publications and applicable attribution requirements should be cited. The full bibliography, DOI links and processing notes are maintained in the application's **Sources & acknowledgements** tab and in [source_catalog.py](frontend/src/pxrd_frontend/source_catalog.py). Funding details have not yet been supplied.
+
+## Startup configuration
+
+The desktop and web interfaces share the initial settings in [runtime_defaults.py](frontend/src/pxrd_frontend/config/runtime_defaults.py). For a local deployment, copy [runtime_defaults.example.json](runtime_defaults.example.json) to `runtime_defaults.json` beside the executable or in the checkout root, and change only the desired keys. Missing keys retain their defaults; malformed overrides fall back to built-in settings with a warning.
+
+Set `"nproc": 8` for eight workers, or `"nproc": null` to use automatic CPU detection (affinity, applicable container limits and SLURM allocation). The default application value is one worker, including on HPC unless changed. Settings are also editable during use. Local presets are not tracked or bundled.
+
+## Architecture and repository outline
+
+The TypeScript browser interface renders controls, plots and tables locally. The Python web service handles the host-side filesystem, matching, cache extraction, progress, and exports. The legacy Tkinter frontend uses the same backend directly. The backend does not import either frontend.
+
+The local service is designed for single-user operation, not public or multi-user deployment. Computation runs on the machine hosting the Python service, not necessarily the machine displaying the browser. Reference data and numerical computation remain on that host. No internet connection is required after installation and acquisition of the reference cache.
+
+```text
+chatPXRDMatcher/
+├── .github/
+│   └── workflows/
+│       └── platforms.yml
+├── backend/  # Shared scientific matching engine
+│   ├── src/
+│   │   └── pxrd_backend/
+│   │       ├── chemistry/
+│   │       │   ├── composition.py
+│   │       │   └── elements.py
+│   │       ├── config/
+│   │       │   ├── paths.py
+│   │       │   ├── platform.py
+│   │       │   └── settings.py
+│   │       ├── data/
+│   │       │   ├── cache.py  # Packed cache and memory mappings
+│   │       │   ├── discovery.py
+│   │       │   └── experimental.py
+│   │       ├── matching/
+│   │       │   ├── pipeline.py  # Matching and worker orchestration
+│   │       │   ├── progress.py
+│   │       │   └── scoring.py  # Numba subclass scoring and safeguards
+│   │       └── reporting/
+│   │           └── matchlist.py
+│   ├── pyproject.toml
+│   └── requirements.txt
+├── data/  # Local reference data (not committed)
+│   └── README.md
+├── deployment/  # Docker and Apptainer definitions
+│   ├── apptainer/
+│   │   └── pxrd.def
+│   └── docker/
+│       └── Dockerfile
+├── docs/
+│   └── architecture.md
+├── frontend/  # Browser and desktop frontend
+│   ├── src/
+│   │   └── pxrd_frontend/
+│   │       ├── app/
+│   │       │   ├── launcher.py
+│   │       │   └── window.py
+│   │       ├── components/
+│   │       │   └── tooltip.py
+│   │       ├── config/
+│   │       │   └── runtime_defaults.py
+│   │       ├── services/
+│   │       │   ├── export.py
+│   │       │   └── reference_search.py
+│   │       ├── views/
+│   │       │   ├── help.py
+│   │       │   ├── results.py
+│   │       │   └── settings.py
+│   │       ├── web/
+│   │       │   ├── assets/  # HTML, CSS and generated JavaScript
+│   │       │   │   ├── app.js
+│   │       │   │   ├── index.html
+│   │       │   │   └── styles.css
+│   │       │   ├── native_picker.py
+│   │       │   ├── server.py
+│   │       │   └── session.py
+│   │       ├── __main__.py
+│   │       └── source_catalog.py  # Source counts, citations and attribution
+│   ├── tests/
+│   │   ├── settings-navigation.test.cjs
+│   │   └── workspace-layout.test.cjs
+│   ├── web_src/  # TypeScript source
+│   │   ├── api.ts
+│   │   ├── app.ts
+│   │   ├── plot.ts
+│   │   ├── settings-navigation.ts
+│   │   ├── settings.ts
+│   │   └── workspace.ts
+│   ├── package-lock.json
+│   ├── package.json
+│   ├── pyproject.toml
+│   ├── requirements.txt
+│   └── tsconfig.json
+├── scripts/
+│   └── run_pxrd_gui.sh
+├── tests/  # Python regression and browser smoke tests
+│   ├── browser_smoke.py
+│   ├── test_monorepo.py
+│   ├── test_packed_compositions.py
+│   ├── test_platform_web.py
+│   ├── test_reference_discovery.py
+│   ├── test_runtime_defaults.py
+│   ├── test_source_catalog.py
+│   ├── test_stage_progress.py
+│   └── test_subclass_guards.py
+├── .dockerignore
+├── .gitignore
+├── .pxrd-root
+├── build_exe.py  # Legacy Windows desktop builder
+├── build.py  # Current cross-platform native builder
+├── README.md
+├── run_pxrd.py  # Legacy Tkinter launcher
+├── run_web.py  # Primary local-browser launcher
+└── runtime_defaults.example.json  # Optional runtime settings template
+```
+
+Python package initializer files are omitted for readability. Reference data, extracted caches, local runtime presets, build output and installed dependencies are not tracked. See [architecture and migration notes](docs/architecture.md) for additional implementation context.
+
+## Docker and Apptainer
+
+### Docker (local browser)
 
 From the checkout root:
 
@@ -216,163 +292,44 @@ docker run --rm -it -p 127.0.0.1:8765:8765 \
   --mount type=bind,source="$PWD",target=/workspace pxrd-matcher
 ```
 
-Open http://127.0.0.1:8765. On Windows PowerShell, use
-`--mount "type=bind,source=$($PWD.Path),target=/workspace"` instead.
-On Linux, if the mounted directory is not writable as the image's
-unprivileged user, add `--user "$(id -u):$(id -g)"` before the image
-name. Put reference files and experiment files in the mounted checkout's
-`data/` directory, or mount additional folders. The container only sees
-files mounted into it; to discover host Downloads, explicitly bind the
-host Downloads folder into the container home (or copy files to data/).
-On Docker Desktop, the CPU and RAM allocated to the Docker VM limit
-matching performance; set resource allocations for the workload.
-Do not publish the port on all host network interfaces.
+Open http://127.0.0.1:8765. In PowerShell, use the mount argument `--mount "type=bind,source=$($PWD.Path),target=/workspace"`. On Linux, if required for the mounted directory's permissions, add `--user "$(id -u):$(id -g)"` before the image name. Put the NPZ and peak lists in the mounted checkout's `data/` directory or explicitly mount their locations. Host Downloads are not automatically visible inside the container. Docker Desktop's allocated CPU and RAM limit the available resources. Keep the published port restricted to loopback.
 
-## Apptainer / HPC (local browser, no display server)
+### Apptainer / HPC
 
-From the checkout root, on a Linux system with Apptainer and permission
-to build images:
+On a Linux system supporting Apptainer, from the checkout root:
 
 ```bash
 apptainer build pxrd.sif deployment/apptainer/pxrd.def
 apptainer run --bind "$PWD:/workspace" pxrd.sif
 ```
 
-In an allocated SLURM job, the engine detects the CPU allocation. Use
-the site's approved SSH port forwarding or remote desktop mechanism
-to reach port 8765 on the compute node from your local browser. In that
-case computation runs **on the allocated compute node**, not on your
-laptop. To use your laptop CPU, run the native application or container
-on your laptop instead. Apptainer itself requires a Linux host or VM.
-Data, memory-mapped caches, and results persist in the mounted workspace.
-Use a fast local SSD or allocated scratch space for large caches.
+Run within an appropriate allocated compute job and use the site's approved SSH forwarding or remote desktop procedure to access the service. The backend uses the compute node, not the laptop displaying the browser. Choose a worker count within the allocation, or enable automatic worker detection. Persistent data and outputs may be placed in the mounted workspace; a fast scratch filesystem is useful for extracted caches.
 
-## Set initial runtime variables
+The fallback desktop launcher for Linux/HPC is `scripts/run_pxrd_gui.sh` and requires a graphical session.
 
-The shared desktop and web defaults live in
-[`frontend/src/pxrd_frontend/config/runtime_defaults.py`](frontend/src/pxrd_frontend/config/runtime_defaults.py).
-Edit its `INITIAL_MATCH_SETTINGS` and `INITIAL_DESKTOP_SETTINGS` to
-change the values shown when the app opens (worker count, scoring settings,
-reference filenames, perturbation, exclusion filters, plot axes, and output
-paths). `nproc = None` uses the backend's automatic CPU affinity, container quota and SLURM default.
-For example, set `"nproc": 8` to start with eight worker processes.
-The headless backend's own default MatchConfig remains independent.
+## Development and tests
 
-For a deployed application, copy `runtime_defaults.example.json` to
-`runtime_defaults.json` in the runtime root (next to the executable for
-Windows builds). Edit whichever keys you want; omitted keys use the
-Python source defaults. Use JSON `null` for automatic worker count or
-optional paths. Local overrides are not tracked by Git or bundled into
-executables. If the JSON is malformed, the application logs a warning
-and uses its built-in defaults. Settings are still editable during use.
+Install both Python packages, then run the regression suite:
 
-## Reference data and portable paths
-
-At startup, the app resolves the composition-enabled PXRD cache. The cache
-setting has a **▶** button with the hover tooltip **Find Path in Your Computer**.
-Click it to retry the search.
-
-Lookup order:
-
-1. The configured path, absolute or relative to the runtime root.
-2. The runtime root's `data/` folder (including extracted subfolders).
-3. The user's Downloads folder (including extracted subfolders).
-   Only matching files modified within the last 30 days qualify, and
-   the newest matching file wins. Common duplicate-download names such
-   as `CompositionCukaCache (1).npz` are supported.
-
-The default filename is `CompositionCukaCache.npz`; it is configurable in
-the startup settings.
-The search uses the configured filename rather than selecting an unrelated
-NPZ, does not inspect ZIP archives, and does not scan the rest
-of the computer. It respects a redirected Windows Downloads location and
-standard Linux XDG Downloads configuration. Explicit paths and files in
-`data/` are not restricted by age. When no match is found, the field
-displays **Could not find data folder**; enter a valid path, browse with
-the ellipsis button, or place the file in `data/` and retry.
-
-The cache must include composition schema version 1: `composition_ids.npy`,
-`composition_offsets.npy`, `composition_utf8.npy`, and
-`composition_schema_version.npy`. Each structure ID points directly to its
-full, unreduced Hill formula; ID 0 denotes unknown chemistry. Element filters
-process unique formulas in native code and map the result through integer IDs.
-Known-target searches compare full formulas; compositional guesses compare
-reduced ratios. Unknown structures remain eligible for diffraction scoring,
-but cannot match a chemistry query. Old diffraction-only caches are rejected
-with an actionable error. Stale extracted memory maps are rebuilt automatically.
-Match-list CSV exports and experimental CSV inputs remain supported.
-
-Relative paths entered into configuration or file fields are resolved
-against the repository root, regardless of the launch working directory.
-Set the optional `PXRD_PROJECT_ROOT` environment variable to use a different
-runtime/data root. In a frozen build, paths are relative to the
-executable's directory (or the directory containing a macOS .app bundle). An installed wheel with no checkout or override
-uses the launch working directory. The memory-mapped cache defaults to
-a sibling of the selected NPZ; CSV/PNG results default to siblings of the
-experimental input. Specify other paths in Settings if desired.
-
-## Build a Windows executable
-
-On Windows, from the repository root:
-
-```powershell
-py build_exe.py
-# Or produce a single executable:
-py build_exe.py --onefile
+```bash
+python -m pip install -e ./backend -e ./frontend
+python -m unittest discover -s tests -v
 ```
 
-The builder finds (or installs) Conda, resolves the component dependency
-pins, builds with PyInstaller, and writes artifacts to `dist/`.
-The default build produces `dist/PXRD_Cache_Matcher.zip` (share the ZIP
-and keep the extracted folder intact). The single-file build produces
-`dist/PXRD_Cache_Matcher.exe`. Reference data is not bundled in either
-format; provide it separately. Use `--rebuild-env` to recreate the build
-environment or `--env-file` to explicitly override versions with a Conda
-YAML export. No source copying or Windows-specific text patching is required.
-
-## Understanding progress on large datasets
-
-The progress indicator reports the current stage rather than an estimated
-percentage for the entire run. Initial cache extraction reports bytes written;
-embedded composition filtering and searches report unique formulas and
-structures visited. Scoring reports actual
-structures processed even when using one worker and a single range.
-First-run Numba compilation and other stages without a measurable total
-display an indeterminate indicator and elapsed stage time. The activity log
-also receives periodic progress updates. Repeated runs reuse validated
-memory maps while decoding full formulas only as needed.
-
-## Resizing the analysis workspace
-
-The browser Workspace uses nearly the full screen width. Drag the vertical
-divider between Results & plots and Settings to adjust their relative widths.
-Drag the horizontal handle beneath the panels to make both panels taller or
-shorter; the page can scroll beyond the viewport. Keyboard users can focus a
-divider and use the arrow keys (Shift for larger steps). Double-click a divider
-to restore that dimension, or click **Reset layout** to restore both. Panel
-sizes are remembered by the local browser, separately from matching defaults.
-On narrow screens the panels stack vertically with normal page scrolling.
-
-## Browser frontend development
-
-The browser interface uses a framework-free, strict TypeScript implementation
-in `frontend/web_src/` with separate API contracts, settings definitions,
-plot renderer, workspace layout controller, and application controller. HTML/CSS and the generated
-`app.js` are served from `frontend/src/pxrd_frontend/web/assets/`.
-Only the developer build requires Node.js/npm:
+The browser frontend uses strict TypeScript in `frontend/web_src/`. To type-check, compile the generated JavaScript, and run the layout and navigation tests:
 
 ```bash
 npm ci --prefix frontend
 npm run check --prefix frontend
 ```
 
-The generated JavaScript is checked into the repository so researchers,
-Python installations, native executables and container deployments do not
-need Node.js. Rebuild it after TypeScript changes. The existing Python
-backend, runtime presets, local API and Tkinter interface are unchanged.
+Commit the regenerated `frontend/src/pxrd_frontend/web/assets/app.js` when modifying TypeScript. To regenerate the static source attribution section after editing its Python catalog:
 
-An optional real-browser smoke test (requires Python Playwright and Chromium)
-uses synthetic data:
+```bash
+python frontend/src/pxrd_frontend/source_catalog.py
+```
+
+For the optional Chromium end-to-end smoke test:
 
 ```bash
 python -m pip install playwright
@@ -380,18 +337,4 @@ python -m playwright install chromium
 python tests/browser_smoke.py
 ```
 
-## Development and testing
-
-Install both packages to run the full regression suite:
-
-```bash
-python -m pip install -e ./backend -e ./frontend
-python -m unittest discover -s tests -v
-```
-
-For headless backend-only development, install only `./backend` and run
-`python -m unittest discover -s tests -p "test_monorepo.py" -v` and
-`python -m unittest discover -s tests -p "test_reference_discovery.py" -v`.
-The regression suite uses small synthetic cache data and isolated temporary
-Downloads directories, not research datasets or the computer's actual Downloads.
-See [architecture and migration notes](docs/architecture.md).
+Tests use synthetic reference datasets and temporary paths rather than the full research cache. The [platform workflow](.github/workflows/platforms.yml) defines cross-platform CI and native packaging.
