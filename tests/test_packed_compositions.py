@@ -41,6 +41,13 @@ class CompositionTests(unittest.TestCase):
             np.testing.assert_array_equal(c.find_reduced("Fe2O3"), [1, 2, 6])
             np.testing.assert_array_equal(c.filter_excluded({"C"}), [0, 1, 2, 4, 6])
             np.testing.assert_array_equal(c.filter_excluded({"Co"}), [0, 1, 2, 3, 5, 6])
+            np.testing.assert_array_equal(c.filter_elements({"Fe", "O"}, {"C"}), [1, 2, 6])
+            np.testing.assert_array_equal(c.filter_elements({"O"}, {"Fe", "C"}), [4])
+            np.testing.assert_array_equal(c.filter_elements({"H"}, set()), [5])
+            np.testing.assert_array_equal(c.filter_elements(set(), {"C"}), c.filter_excluded({"C"}))
+            np.testing.assert_array_equal(c.filter_elements({"Na"}, set()), [])
+            with self.assertRaises(ValueError):
+                c.filter_elements({"Fe"}, {"Fe"})
             np.testing.assert_array_equal(c.find_exact("CO"), [3])
             self.assertEqual(normalize_formula_to_hill("CO"), "CO")
             self.assertEqual(normalize_formula_to_hill("N/A"), "")

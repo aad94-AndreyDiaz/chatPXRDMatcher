@@ -244,6 +244,11 @@ def parse_excluded_elements(text: str) -> set[str]:
         symbol = canonicalize_element_symbol(symbol_part.group(0))
         if symbol is not None:
             excluded.add(symbol)
+        else:
+            # Accept properly capitalized contiguous symbols, e.g. FeO.
+            parts = re.findall(r"[A-Z][a-z]?", symbol_part.group(0))
+            if "".join(parts) == symbol_part.group(0) and all(p in KNOWN_ELEMENTS for p in parts):
+                excluded.update(parts)
 
     return excluded
 

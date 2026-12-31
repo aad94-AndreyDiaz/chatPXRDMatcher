@@ -216,6 +216,29 @@ def main():
                     assert imported.name == "experiment.xy"
                     assert imported.read_bytes() == (root / "data/experiment.xy").read_bytes()
 
+                    # Periodic-table selections round-trip through the same text controls.
+                    table = page.locator("#periodic-table-panel")
+                    toggle = page.locator("#periodic-table-enabled")
+                    expect(table).to_be_hidden()
+                    expect(page.locator("#excluded_elements")).to_have_value("C")
+                    toggle.check()
+                    expect(table.locator("[data-element]")).to_have_count(118)
+                    expect(table.locator("[data-element=C]")).to_have_attribute("data-state", "excluded")
+                    table.locator("[data-element=Cu]").click()
+                    expect(page.locator("#included_elements")).to_have_value("Cu")
+                    table.locator("[data-element=O]").click(button="right")
+                    expect(page.locator("#excluded_elements")).to_have_value("C, O")
+                    table.locator("[data-element=O]").click(button="right")
+                    expect(page.locator("#excluded_elements")).to_have_value("C")
+                    toggle.uncheck()
+                    expect(table).to_be_hidden()
+                    expect(page.locator("#included_elements")).to_have_value("Cu")
+                    page.locator("#included_elements").fill("Cu O")
+                    toggle.check()
+                    expect(table.locator("[data-element=O]")).to_have_attribute("data-state", "required")
+                    # A required selection survives into the real backend request below.
+                    toggle.uncheck()
+
                     # Mode-specific controls preserve their own values while switching modes.
                     mode = page.locator("#perturbation_mode")
                     expect(mode).to_have_value("range")

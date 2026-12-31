@@ -19,6 +19,7 @@
   "extra_peak_min_intensity": 0.1,
   "shared_peak_credit": 0.0,
   "excluded_elements": "C",
+  "included_elements": "",
   "target_composition_known": false,
   "target_composition": "Fe3GeTe2",
   "compositional_guess_enabled": false,

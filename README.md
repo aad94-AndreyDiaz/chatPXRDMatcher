@@ -132,7 +132,8 @@ The original experimental input file is not rewritten. Use the results to evalua
 
 ### Composition and results
 
-- Element exclusions filter the bulk reference search using embedded formulas.
+- In Composition, enable the color-coded periodic table to require or exclude elements. Click a selected element again to clear it; right-click (or Ctrl-click) excludes it. The Require/Exclude controls also work with touch and keyboard. Turn the table off to edit the same comma- or space-separated symbol lists directly.
+- Bulk matching requires every selected required element and rejects candidates containing any excluded element; additional unselected elements are allowed. Unknown compositions cannot satisfy required-element filters.
 - A known target composition compares the complete, unreduced Hill formula and reports target candidates independently of the bulk element exclusions.
 - A compositional guess compares reduced elemental ratios and provides a separate result bucket.
 - Unknown compositions remain eligible for diffraction-only matching but cannot satisfy a chemistry query.
@@ -241,11 +242,13 @@ chatPXRDMatcher/
 │   │       ├── __main__.py
 │   │       └── source_catalog.py  # Source counts, citations and attribution
 │   ├── tests/
+│   │   ├── periodic-table.test.cjs
 │   │   ├── settings-navigation.test.cjs
 │   │   └── workspace-layout.test.cjs
 │   ├── web_src/  # TypeScript source
 │   │   ├── api.ts
 │   │   ├── app.ts
+│   │   ├── periodic-table.ts
 │   │   ├── plot.ts
 │   │   ├── settings-navigation.ts
 │   │   ├── settings.ts
@@ -338,3 +341,4 @@ python tests/browser_smoke.py
 ```
 
 Tests use synthetic reference datasets and temporary paths rather than the full research cache. The [platform workflow](.github/workflows/platforms.yml) defines cross-platform CI and native packaging.
+

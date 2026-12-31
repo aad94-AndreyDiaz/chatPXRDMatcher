@@ -178,11 +178,13 @@ class WebTests(unittest.TestCase):
                     imported = request("/api/experimental?filename=experiment.xy",
                                        (root / "data/experiment.xy").read_bytes())
                     payload = {"match": {"nproc": 1, "ranges_per_process": 2, "top_n": 3,
-                               "excluded_elements": "C", "target_composition_known": True,
+                               "included_elements": "cu O", "excluded_elements": "", "target_composition_known": True,
                                "target_composition": "C", "compositional_guess_enabled": True,
                                "compositional_guess_composition": "Cu2O2"},
                                "desktop": {"experimental_file": imported["path"],
                                "output_figure": "results/comparison.png", "output_matchlist": "results/matches.csv"}}
+                    conflict = {**payload, "match": {**payload["match"], "included_elements": "C", "excluded_elements": "C"}}
+                    request("/api/start", conflict, expected=400)
                     entered = threading.Event()
                     allow_cleanup = threading.Event()
 
@@ -243,6 +245,7 @@ class WebTests(unittest.TestCase):
                     self.assertEqual(len(plot["simulated"]["x"]), 3)
                     self.assertGreater(request("/api/search?formula=CuO")["total"], 0)
                     self.assertTrue((root / "results/matches.csv").is_file())
+                    self.assertIn('# Required elements,"Cu, O"', (root / "results/matches.csv").read_text())
                     self.assertTrue((root / "results/comparison.png").is_file())
                     saved = request("/api/save", {"run": 0, "kind": "figure", "index": 0,
                                     "path": "results/other.png", "x_mode": "d", "y_mode": "intensity"})

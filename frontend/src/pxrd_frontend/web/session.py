@@ -142,7 +142,8 @@ class LocalSession:
             values.pop("nproc")
         for key in ("cache_file", "mmap_dir"):
             values[key] = Path(values[key]) if values[key] else None
-        values["excluded_elements"] = format_excluded_elements(parse_excluded_elements(values["excluded_elements"]))
+        for key in ("included_elements", "excluded_elements"):
+            values[key] = format_excluded_elements(parse_excluded_elements(values[key]))
         values["target_composition"] = normalize_formula_to_hill(values["target_composition"]) or values["target_composition"]
         values["compositional_guess_composition"] = reduced_hill_key(values["compositional_guess_composition"]) or values["compositional_guess_composition"]
         cfg = MatchConfig(**values)

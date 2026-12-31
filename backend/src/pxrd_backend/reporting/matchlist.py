@@ -5,6 +5,8 @@ import csv
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pxrd_backend.chemistry.elements import format_excluded_elements, parse_excluded_elements
+
 if TYPE_CHECKING:
     from pxrd_backend.matching.pipeline import PipelineResult
 
@@ -80,9 +82,11 @@ def write_matchlist_csv(
                 else "(none)",
             ]
         )
+        required = format_excluded_elements(parse_excluded_elements(result.cfg.included_elements))
+        writer.writerow(["# Required elements", required or "(none)"])
         writer.writerow(
             [
-                "# Structures scored (post-exclusion)",
+                "# Structures scored (post-filter)" if required else "# Structures scored (post-exclusion)",
                 result.number_of_structures_scored,
             ]
         )

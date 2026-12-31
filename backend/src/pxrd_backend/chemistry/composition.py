@@ -85,6 +85,30 @@ def _scan_formula_symbols(offsets, data, first, last, symbols, exact_count, out)
 
 
 @njit(cache=not getattr(sys, "frozen", False))
+def _scan_element_filters(offsets, data, first, last, required, forbidden, required_count, out):
+    """One native scan per unique canonical formula, then map structure IDs."""
+    for fid in range(first, last):
+        i = int(offsets[fid])
+        end = int(offsets[fid + 1])
+        found = 0
+        allowed = True
+        while i < end:
+            c = int(data[i])
+            if 65 <= c <= 90:
+                code = (c - 65) * 27
+                if i + 1 < end and 97 <= int(data[i + 1]) <= 122:
+                    code += int(data[i + 1]) - 96
+                    i += 1
+                if forbidden[code]:
+                    allowed = False
+                    break
+                if required[code]:
+                    found += 1
+            i += 1
+        out[fid] = allowed and found == required_count
+
+
+@njit(cache=not getattr(sys, "frozen", False))
 def _scan_exact_formula(offsets, data, first, last, target, out):
     for fid in range(first, last):
         start = int(offsets[fid])
@@ -187,6 +211,18 @@ class PackedCompositions:
                                       cancel_check=cancel_check, progress=progress)
         # Unknown composition cannot establish presence of an excluded element.
         return self._structure_indices(~excluded, cancel_check, progress)
+
+    def filter_elements(self, required_elements, excluded_elements, cancel_check=None, progress=None):
+        if not required_elements:
+            return self.filter_excluded(excluded_elements, cancel_check, progress)
+        if set(required_elements) & set(excluded_elements):
+            raise ValueError("Required and excluded elements overlap.")
+        mask = self._formula_mask(
+            _scan_element_filters, _symbol_mask(required_elements), _symbol_mask(excluded_elements),
+            len(required_elements), cancel_check=cancel_check, progress=progress,
+        )
+        # Unknown formula (ID 0) cannot establish presence of required elements.
+        return self._structure_indices(mask, cancel_check, progress)
 
     def find_exact(self, target, cancel_check=None, progress=None):
         normalized = normalize_formula_to_hill(target)

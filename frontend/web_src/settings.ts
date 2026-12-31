@@ -60,7 +60,8 @@ const fieldGroups: FieldGroup[] = [
     id: "composition-settings", title: "Composition",
     description: "Filter using embedded formulas; known targets use full formulas, guesses use reduced ratios.",
     fields: [
-      {key: "excluded_elements", label: "Excluded elements", full: true},
+      {key: "included_elements", label: "Required elements (optional)", full: true, note: "Every listed element must be present."},
+      {key: "excluded_elements", label: "Excluded elements", full: true, note: "Any listed element removes a candidate. Separate symbols with spaces or commas."},
       {key: "target_composition_known", label: "Known target composition"},
       {key: "target_composition", label: "Target formula"},
       {key: "compositional_guess_enabled", label: "Enable compositional guess"},

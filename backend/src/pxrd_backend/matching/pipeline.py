@@ -64,8 +64,8 @@ class PipelineResult:
     compositional_guess_bucket: list
     number_of_structures: int
     # Structures actually scored in the bulk search, i.e. after the
-    # element-exclusion filter removed any containing an excluded
-    # element. Equal to number_of_structures when no filter is active.
+    # composition filter removed forbidden elements or missing required
+    # elements. Equal to number_of_structures when no filter is active.
     number_of_structures_scored: int
     excluded_elements: list  # canonical element symbols actually applied this run
     offsets: np.ndarray
@@ -95,6 +95,9 @@ def run_matching_pipeline(
     total_start = time.time()
 
     excluded_elements = parse_excluded_elements(cfg.excluded_elements)
+    required_elements = parse_excluded_elements(cfg.included_elements)
+    if required_elements & excluded_elements:
+        raise ValueError("Required and excluded elements overlap.")
 
     log("========================================")
     log("PXRD GUI -- normalize + subclass match + visualize")
@@ -121,6 +124,7 @@ def run_matching_pipeline(
         "Excluded elements: "
         + (", ".join(sorted(excluded_elements)) if excluded_elements else "(none)")
     )
+    log("Required elements: " + (", ".join(sorted(required_elements)) or "(none)"))
     log(f"Processes:          {cfg.nproc}")
     log("========================================")
 
@@ -204,24 +208,26 @@ def run_matching_pipeline(
             "but unavailable for chemistry searches.")
 
     # ------------------------------------------------------------
-    # Element-exclusion filter: drop any structure whose composition
-    # contains an excluded element from the bulk cache search *before*
+    # Composition filter: drop any structure missing a required element
+    # or containing an excluded element from the bulk cache search *before*
     # partitioning work across the pool, so excluded structures are
     # never scored at all. This only affects the bulk search -- a
     # known target composition (below) is still looked up/scored
     # directly regardless of the exclusion list.
     # ------------------------------------------------------------
-    if excluded_elements:
-        stage.begin("Filtering excluded elements", compositions.formula_count - 1, "formulas")
-        included_indices = compositions.filter_excluded(excluded_elements, check, stage.update)
+    if excluded_elements or required_elements:
+        stage.begin("Filtering composition elements" if required_elements else "Filtering excluded elements",
+                    compositions.formula_count - 1, "formulas")
+        included_indices = compositions.filter_elements(required_elements, excluded_elements, check, stage.update)
         log(
-            f"Excluding structures containing: {', '.join(sorted(excluded_elements))} -- "
+            f"Requiring all: {', '.join(sorted(required_elements)) or '(none)'}; "
+            f"excluding any: {', '.join(sorted(excluded_elements)) or '(none)'} -- "
             f"kept {included_indices.size:,} / {number_of_structures:,} structures."
         )
         if included_indices.size == 0:
             raise ValueError(
-                "The element-exclusion filter removed every cached structure. "
-                "Loosen the 'Elements to exclude' list in Settings."
+                "The element filter removed every cached structure. "
+                "Loosen the required or excluded elements in Composition settings."
             )
     else:
         included_indices = np.arange(number_of_structures, dtype=np.int64)

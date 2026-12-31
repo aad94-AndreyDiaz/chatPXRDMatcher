@@ -46,6 +46,7 @@ INITIAL_MATCH_SETTINGS = {
 
     # Composition filtering and reporting
     "excluded_elements": ", ".join(DEFAULT_EXCLUDED_ELEMENTS),
+    "included_elements": "",
     "target_composition_known": False,
     "target_composition": "Fe3GeTe2",
     "compositional_guess_enabled": False,

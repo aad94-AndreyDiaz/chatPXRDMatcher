@@ -211,6 +211,8 @@ function makeFields(): void {
       grid.append(wrapper);
     }
   }
+  const required = input("included_elements"), excluded = input("excluded_elements");
+  required.closest(".field")!.before(setupPeriodicTable(required, excluded));
   const mode = select("perturbation_mode");
   const updatePerturbationFields = () => {
     const single = mode.value === "single";

@@ -355,3 +355,37 @@ progress:indeterminate::-webkit-progress-bar { background: transparent; }
 progress:indeterminate::-moz-progress-bar { background: transparent; }
 @keyframes stage-progress { from { background-position: 200% 0; } to { background-position: 0% 0; } }
 @media (prefers-reduced-motion: reduce) { progress:indeterminate { animation: none; } }
+
+/* Periodic-table filters use the existing settings card and switch theme. */
+.periodic-panel { display: grid; gap: 9px; }
+.periodic-panel[hidden] { display: none; }
+.periodic-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.periodic-actions { display: flex; gap: 4px; }
+.periodic-actions button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); font-weight: 700; }
+.periodic-scroll { overflow-x: auto; min-width: 0; padding: 4px; border: 1px solid var(--line); border-radius: 5px; background: #f7f9fb; }
+.periodic-grid { display: grid; grid-template-columns: repeat(18, minmax(27px, 1fr)); grid-template-rows: repeat(7, 36px) 36px 36px; gap: 3px; min-width: 537px; padding: 1px; }
+.periodic-grid .periodic-element { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 1px; min-height: 0; min-width: 0; border: 1px solid var(--element-border); border-radius: 3px; background: var(--element-bg); color: #26394b; line-height: 1; }
+.periodic-grid .periodic-element:hover { border-color: #334c67; filter: brightness(.96); }
+.periodic-grid .periodic-element:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; z-index: 1; }
+.atomic-number { font-size: 8px; line-height: 1.1; }
+.element-symbol { font-size: 12px; line-height: 1.2; }
+.element-state { position: absolute; top: 1px; right: 2px; font-size: 10px; font-weight: 800; }
+.periodic-grid .periodic-element[data-state="required"] { box-shadow: inset 0 0 0 2px #167548; border-color: #167548; }
+.periodic-grid .periodic-element[data-state="excluded"] { box-shadow: inset 0 0 0 2px #ad3038; border-color: #ad3038; }
+.periodic-grid .periodic-element[data-state="excluded"] .element-symbol { text-decoration: line-through; }
+.periodic-grid .periodic-element[data-state="conflict"] { box-shadow: inset 0 0 0 2px #a06500; border-color: #a06500; }
+.periodic-placeholder { font-size: 9px; align-self: center; text-align: center; color: var(--muted); }
+.periodic-legend { display: flex; flex-wrap: wrap; gap: 5px 10px; font-size: 10px; color: var(--muted); }
+.periodic-legend > span { display: inline-flex; gap: 3px; align-items: center; }
+.periodic-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--element-bg); border: 1px solid var(--element-border); }
+.periodic-summary { font-weight: 600 !important; }
+.category-alkali { --element-bg: #f7d6d2; --element-border: #d8a29c; }
+.category-alkaline { --element-bg: #fae7ba; --element-border: #d6b76c; }
+.category-transition { --element-bg: #d9e7f7; --element-border: #a1b9d9; }
+.category-post { --element-bg: #dcebd8; --element-border: #aabfa4; }
+.category-metalloid { --element-bg: #e5e6bb; --element-border: #b7bd79; }
+.category-nonmetal { --element-bg: #caeae8; --element-border: #91bdbb; }
+.category-halogen { --element-bg: #efd9ec; --element-border: #cba4c6; }
+.category-noble { --element-bg: #e0daf5; --element-border: #b6a9d9; }
+.category-lanthanide { --element-bg: #f4e0c4; --element-border: #d6b48c; }
+.category-actinide { --element-bg: #f2d4dc; --element-border: #d3a1af; }

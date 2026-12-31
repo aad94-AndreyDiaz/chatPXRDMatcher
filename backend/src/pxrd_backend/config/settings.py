@@ -15,7 +15,7 @@ from typing import Optional
 
 import numpy as np
 
-from pxrd_backend.chemistry.elements import DEFAULT_EXCLUDED_ELEMENTS
+from pxrd_backend.chemistry.elements import DEFAULT_EXCLUDED_ELEMENTS, parse_excluded_elements
 from pxrd_backend.config.paths import resolve_project_path
 from pxrd_backend.config.platform import available_cpu_count
 
@@ -69,6 +69,8 @@ class MatchConfig:
     # affect the separate known-target-composition search/report --
     # that always scores exactly the composition the user typed.
     excluded_elements: str = ", ".join(DEFAULT_EXCLUDED_ELEMENTS)
+    # Every required element must be present; additional elements are allowed.
+    included_elements: str = ""
 
     # File paths
     cache_file: Path = Path("data/CompositionCukaCache.npz")
@@ -113,6 +115,10 @@ class MatchConfig:
 
 
 def validate_config(cfg: MatchConfig) -> None:
+    overlap = parse_excluded_elements(cfg.included_elements) & parse_excluded_elements(cfg.excluded_elements)
+    if overlap:
+        raise ValueError("Elements cannot be both required and excluded: " + ", ".join(sorted(overlap)))
+
     if cfg.wavelength <= 0:
         raise ValueError("Wavelength must be greater than zero.")
 
