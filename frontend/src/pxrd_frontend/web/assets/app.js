@@ -69,12 +69,12 @@ const fieldGroups = [
     },
     {
         id: "subclass-guards", title: "Subclass guards",
-        description: "Adjust weighting and unexplained-peak penalties.",
+        description: "Cap subclass weights and penalize unmatched simulated peaks. The intensity cutoff lowers to the weakest observed peak.",
         fields: [
             { key: "subclass_max_share", label: "Maximum subclass share" },
             { key: "extra_peak_penalty", label: "Unexplained-peak penalty" },
-            { key: "extra_peak_min_intensity", label: "Minimum simulated intensity" },
-            { key: "shared_peak_credit", label: "Shared peak credit" }
+            { key: "extra_peak_min_intensity", label: "Simulated intensity cutoff (ceiling)" },
+            { key: "shared_peak_credit", label: "Shared peak credit (0 = unique)" }
         ]
     },
     {

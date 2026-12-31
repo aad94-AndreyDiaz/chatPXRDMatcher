@@ -53,7 +53,8 @@ The launcher calls `freeze_support()` before importing the GUI.
 
 - Internal matching uses d-spacing, with Bragg conversion from experimental
   2theta. The scoring scale is sqrt(I/Imax), while display traces use 0–100.
-- The Numba scoring math and original diffraction arrays are retained.
+- The Numba position/intensity quality curves, missing-peak penalty,
+  subclass method and original diffraction arrays are retained.
   The cache embeds full Hill formulas using schema-v1 packed composition
   IDs, UTF-8 bytes, offsets and a version array.
 - The cache NPZ contains `flat_d.npy`, `flat_i.npy`, `offsets.npy`,
@@ -130,3 +131,36 @@ TypeScript compilation emits the checked-in offline `web/assets/app.js`.
 Node.js is a development dependency only; the Python runtime does not use it.
 The browser and original Tkinter application continue to share the same
 Python engine and runtime defaults.
+
+## Subclass guard behavior
+
+The scorer keeps the original d-spacing strata and peak quality
+(position weight multiplied by intensity quality), and the configured
+missing-peak penalty. The following guards operate around that metric:
+
+- The configured maximum subclass share is a hard weight ceiling. Count
+  weights are water-filled across experimental strata without exceeding it.
+  If fewer strata are occupied than needed to fill the unit budget, the
+  unused budget is not redistributed beyond the cap. For example, with
+  two occupied strata and a 0.35 cap, even a perfect pattern scores 0.70.
+  Compare scores within a run; the maximum depends on the occupied strata.
+- Each simulated peak can be owned by one experimental peak by default
+  (shared peak credit = 0). Explicit nonzero overrides retain discounted
+  reuse for legacy experiments. A zero-quality match incurs the existing
+  missing-peak penalty. A structure containing no peaks incurs it too.
+- For each subclass, the existing unexplained-peak penalty coefficient
+  multiplies the larger of the intensity-weighted unexplained fraction and
+  the fraction of eligible simulated peaks that are unclaimed. The intensity
+  cutoff is the lower of the configured cutoff and the weakest positive
+  experimental peak (sqrt-normalized scale); matched peaks always count.
+  This prevents weak-peak clutter from disguising itself as quality.
+- Unclaimed simulated peaks inside the experimental peak span in an empty
+  subclass are charged to its nearest occupied subclass. Matched peaks
+  are counted in their experimental owner's subclass, even across a
+  subclass boundary or slightly beyond the observed peak extrema. Unclaimed
+  peaks outside the observed span are not penalized without scan-limit data.
+- Experimental subclass weights and assignments are prepared once per
+  worker range. Known-target and bulk searches use the same Numba kernel.
+  The new guards change rankings and scores; historical scores are not
+  directly comparable. No cache rebuild or schema change is necessary.
+

@@ -38,10 +38,10 @@ class MatchConfig:
     # Subclass guards (see pxrd_backend.matching.scoring.score_subclass).
     # These protect against skewed samples being matched by structures that
     # simply have a huge number of peaks inside the same subclass(es).
-    subclass_max_share: float = 0.35  # max fraction of score any one stratum may carry
+    subclass_max_share: float = 0.35  # strict cap on weight; sparse strata may leave unused budget
     extra_peak_penalty: float = 0.50  # weight of unexplained-simulated-peak penalty
-    extra_peak_min_intensity: float = 0.10  # sim peaks below this (sqrt scale, 0-1) are ignored
-    shared_peak_credit: float = 0.50  # credit multiplier when re-using a claimed sim peak
+    extra_peak_min_intensity: float = 0.10  # threshold ceiling (lowered to weakest observed peak)
+    shared_peak_credit: float = 0.0  # 0 = unique simulated-peak ownership
 
     # Subclassification
     subclass_count: int = 5

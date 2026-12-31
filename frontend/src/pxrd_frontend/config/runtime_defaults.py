@@ -42,7 +42,7 @@ INITIAL_MATCH_SETTINGS = {
     "subclass_max_share": 0.35,
     "extra_peak_penalty": 0.50,
     "extra_peak_min_intensity": 0.10,
-    "shared_peak_credit": 0.50,
+    "shared_peak_credit": 0.0,
 
     # Composition filtering and reporting
     "excluded_elements": ", ".join(DEFAULT_EXCLUDED_ELEMENTS),

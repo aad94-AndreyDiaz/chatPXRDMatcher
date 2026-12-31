@@ -575,7 +575,7 @@ class SettingsMixin:
         for r, (label, key, default) in enumerate(
             [
                 (
-                    "Max share of score per subclass (0-1]:",
+                    "Strict subclass weight cap (0-1]:",
                     "subclass_max_share",
                     self.cfg.subclass_max_share,
                 ),
@@ -585,12 +585,12 @@ class SettingsMixin:
                     self.cfg.extra_peak_penalty,
                 ),
                 (
-                    "Min sim intensity counted (0-1, sqrt scale):",
+                    "Sim intensity cutoff ceiling (0-1, sqrt scale):",
                     "extra_peak_min_intensity",
                     self.cfg.extra_peak_min_intensity,
                 ),
                 (
-                    "Shared sim-peak credit (0-1):",
+                    "Shared sim-peak credit (0 = unique):",
                     "shared_peak_credit",
                     self.cfg.shared_peak_credit,
                 ),

@@ -175,6 +175,18 @@ def run_matching_pipeline(
     subclass_edges[0] -= 1e-6
     subclass_edges[-1] += 1e-6
 
+    # A strict cap can leave unused weight in sparse patterns. Report the
+    # attainable ceiling, so a correct low raw score is not misleading.
+    positive = s_exp_i > 0.0
+    if not np.any(positive):
+        raise ValueError("The experimental pattern contains no positive-intensity peaks.")
+    occupied = np.unique(np.searchsorted(subclass_edges[1:], s_exp_d[positive], side="left")).size
+    maximum_score = min(1.0, occupied * cfg.subclass_max_share)
+    density_cutoff = min(cfg.extra_peak_min_intensity, float(np.min(s_exp_i[positive])))
+    log(f"Occupied subclasses: {occupied}/{cfg.subclass_count}; "
+        f"maximum possible score: {maximum_score:.6f}; "
+        f"effective simulated-peak cutoff: {density_cutoff:.6g}")
+
     stage.begin("Preparing PXRD cache")
     extract_cache_members_streaming(cfg, log, cancel_check, stage.update)
     stage.begin("Opening memory-mapped cache")

@@ -7,28 +7,25 @@ all scoring settings are passed in explicitly rather than read from
 module constants, so this is safe to reconfigure between GUI runs)
 
 SUBCLASS GUARDS
-The subclass method is unchanged in structure: d-spacing strata,
-per-experimental-peak matching with the same position/intensity
-quality curves and missing-peak penalty, and a score built from
-per-subclass results. Three guards were added so that skewed samples
-are not matched by structures that merely carry a huge number of
-peaks inside the same subclass(es):
+The d-spacing strata, position/intensity quality curves, per-peak
+missing penalty and weighted mean of subclass scores are retained.
 
-  1. Capped subclass influence. Subclass weights are proportional to
-     the number of experimental peaks in each stratum, but no stratum
-     may carry more than max(subclass_max_share, 1/active) of the
-     score (excess is water-filled onto the other strata).
-  2. Shared-peak discount. A simulated peak already claimed by a
-     stronger experimental peak can still be matched again, but the
-     credit is multiplied by shared_peak_credit.
-  3. Unexplained-peak penalty (quality over quantity). Within each
-     stratum, the intensity-weighted fraction of simulated peaks that
-     no experimental peak explained is multiplied by
-     extra_peak_penalty and subtracted from that stratum's score.
+  1. Strict subclass influence cap: distribute experimental-count weights
+     across occupied strata up to the configured cap. If too few strata
+     are occupied, leave the unused score budget unallocated.
+  2. Peak ownership: by default, a simulated peak can explain only one
+     experimental peak. Explicit nonzero shared_peak_credit still permits
+     discounted reuse. Zero-quality window-boundary hits are not matches.
+  3. Density protection: use the worse of intensity-weighted unexplained
+     fraction and unmatched peak-count fraction, with the existing penalty
+     coefficient. The counting threshold is lowered when the experimental
+     data resolves weak peaks. Unmatched peaks in empty strata are charged
+     to the nearest occupied stratum; matched peaks use their owner's stratum.
 
 Experimental arrays passed to score_subclass should be sorted by
-DESCENDING intensity so strong experimental peaks claim simulated
-peaks first (pxrd_pipeline does this for the scoring copies).
+DESCENDING intensity so strong experimental peaks claim simulated peaks
+first (the pipeline does this for the scoring copies).
+Experiment-only subclass information is prepared once per worker range.
 
 NOTE on `indices`: the worker kernel scores structures named by an
 explicit `indices` array rather than always assuming
@@ -81,96 +78,124 @@ def intensity_match_quality(exp_intensity, sim_intensity, thr, near, floor, deca
 
 @njit(cache=not getattr(sys, "frozen", False))
 def capped_subclass_weights(counts, max_share):
-    """Weights proportional to experimental-peak count per stratum, but no
-    stratum may exceed max(max_share, 1/active). Excess is water-filled onto
-    the uncapped strata. Weights sum to 1 (or all 0 if nothing is active)."""
+    """Water-fill count-proportional weights up to a strict maximum.
+
+    The sum is min(1, occupied_strata * max_share). Never renormalize
+    an underfilled budget: that would silently violate the limit.
+    """
     n = counts.size
     weights = np.zeros(n, dtype=np.float64)
     capped = np.zeros(n, dtype=np.bool_)
-
     n_active = 0
     for k in range(n):
         if counts[k] > 0:
             n_active += 1
     if n_active == 0:
         return weights
+    if n_active * max_share <= 1.0:
+        for k in range(n):
+            if counts[k] > 0:
+                weights[k] = max_share
+        return weights
 
-    cap = max(max_share, 1.0 / n_active)
-
+    remaining = 1.0
     for _ in range(n):
-        remaining = 1.0
         free_total = 0.0
         for k in range(n):
-            if capped[k]:
-                remaining -= cap
-            elif counts[k] > 0:
+            if counts[k] > 0 and not capped[k]:
                 free_total += counts[k]
         if free_total <= 0.0:
             break
-        changed = False
+        # Test all free strata against the SAME remaining budget.
+        newly_capped = 0
         for k in range(n):
             if counts[k] > 0 and not capped[k]:
-                if remaining * counts[k] / free_total > cap:
+                if remaining * counts[k] / free_total > max_share:
+                    weights[k] = max_share
                     capped[k] = True
-                    changed = True
-        if not changed:
+                    newly_capped += 1
+        if newly_capped == 0:
             for k in range(n):
                 if counts[k] > 0 and not capped[k]:
-                    weights[k] = remaining * counts[k] / free_total
+                    weights[k] = min(max_share, remaining * counts[k] / free_total)
             break
-
-    for k in range(n):
-        if capped[k]:
-            weights[k] = cap
-
-    s = 0.0
-    for k in range(n):
-        s += weights[k]
-    if s > 0.0:
-        for k in range(n):
-            weights[k] /= s
+        remaining = max(0.0, remaining - newly_capped * max_share)
     return weights
 
 
+@njit(inline="always", cache=not getattr(sys, "frozen", False))
+def subclass_index(d, edges):
+    # Retain the original inclusive lower-stratum convention at boundaries.
+    for k in range(edges.size - 1):
+        if d <= edges[k + 1]:
+            return k
+    return edges.size - 2
+
+
 @njit(cache=not getattr(sys, "frozen", False))
-def score_subclass(
+def prepare_subclasses(exp_d, exp_intensity, exp_tol_minus, exp_tol_plus,
+                       guard, subclass_edges):
+    """Candidate-independent geometry, weights and density thresholds."""
+    n_subclasses = subclass_edges.size - 1
+    exp_groups = np.zeros(exp_d.size, dtype=np.int64)
+    counts = np.zeros(n_subclasses, dtype=np.int64)
+    min_i = guard[2]
+    owner = np.full(n_subclasses, -1, dtype=np.int64)
+    scan_lo = subclass_edges[0]
+    scan_hi = subclass_edges[-1]
+    for ei in range(exp_d.size):
+        if exp_intensity[ei] <= 0.0:
+            continue
+        k = subclass_index(exp_d[ei], subclass_edges)
+        exp_groups[ei] = k
+        counts[k] += 1
+        min_i = min(min_i, exp_intensity[ei])
+        # Matched peaks just outside the measured peak span must also
+        # be included in the density denominator.
+        scan_lo = min(scan_lo, exp_d[ei] - exp_tol_minus[ei])
+        scan_hi = max(scan_hi, exp_d[ei] + exp_tol_plus[ei])
+    for k in range(n_subclasses):
+        if counts[k] > 0:
+            owner[k] = k
+            continue
+        nearest_distance = n_subclasses + 1
+        for j in range(n_subclasses):
+            if counts[j] > 0 and abs(j - k) < nearest_distance:
+                owner[k] = j
+                nearest_distance = abs(j - k)
+    weights = capped_subclass_weights(counts, guard[0])
+    return exp_groups, counts, weights, min_i, owner, scan_lo, scan_hi
+
+
+@njit(cache=not getattr(sys, "frozen", False))
+def _score_prepared_subclass(
     exp_d, exp_intensity, exp_tol_minus, exp_tol_plus,
     flat_d, flat_intensity, peak_start, peak_end,
     thr, near, floor, decay, missing_penalty,
-    guard, subclass_edges,
+    guard, subclass_edges, prepared,
 ) -> float:
-    # guard = [max_share, extra_peak_penalty, extra_peak_min_intensity, shared_peak_credit]
-    # exp arrays should be sorted by DESCENDING intensity (pipeline does this) so
-    # strong experimental peaks claim simulated peaks first.
+    exp_groups, counts, weights, min_i, owner, scan_lo, scan_hi = prepared
     n_sim = peak_end - peak_start
-    n_exp = exp_d.size
-    if n_sim <= 0 or n_exp == 0:
+    n_subclasses = counts.size
+    extra_penalty = guard[1]
+    shared_credit = guard[3]
+    if n_sim <= 0:
+        # A structure with no peaks cannot outrank negative-scoring
+        # but partially matched structures by returning a neutral zero.
+        return -missing_penalty * np.sum(weights)
+    if exp_d.size == 0:
         return 0.0
 
-    max_share = guard[0]
-    extra_penalty = guard[1]
-    extra_min_i = guard[2]
-    shared_credit = guard[3]
-
-    n_subclasses = subclass_edges.size - 1
     subclass_points = np.zeros(n_subclasses, dtype=np.float64)
-    subclass_counts = np.zeros(n_subclasses, dtype=np.int64)
-
-    # credit[j] = best match quality any experimental peak achieved on sim peak j
     credit = np.zeros(n_sim, dtype=np.float64)
+    claimed_group = np.full(n_sim, -1, dtype=np.int64)
 
-    for ei in range(n_exp):
+    for ei in range(exp_d.size):
         exp_i_val = exp_intensity[ei]
         if exp_i_val <= 0.0:
             continue
         target_d = exp_d[ei]
-
-        sc = 0
-        for k in range(n_subclasses):
-            if subclass_edges[k] <= target_d <= subclass_edges[k + 1]:
-                sc = k
-                break
-
+        sc = exp_groups[ei]
         tol_minus = exp_tol_minus[ei]
         tol_plus = exp_tol_plus[ei]
         window_lo = target_d - tol_minus
@@ -180,79 +205,108 @@ def score_subclass(
         while window_end < peak_end and flat_d[window_end] <= window_hi:
             window_end += 1
 
-        best_eff = -1.0
+        best_eff = 0.0
         best_raw = 0.0
         best_gi = -1
         for gi in range(window_start, window_end):
             sim_i_val = flat_intensity[gi]
             if sim_i_val <= 0.0:
                 continue
+            local = gi - peak_start
+            if credit[local] > 0.0 and shared_credit == 0.0:
+                continue
             difference = flat_d[gi] - target_d
             if difference < 0.0:
                 local_tol, distance = tol_minus, -difference
             else:
                 local_tol, distance = tol_plus, difference
+            # Original position and intensity scoring functions.
             position_weight = max(0.0, 1.0 - distance / local_tol)
             quality = intensity_match_quality(exp_i_val, sim_i_val, thr, near, floor, decay)
             combined = position_weight * quality
-
-            # Prefer unclaimed sim peaks; re-using a claimed one is discounted.
-            if credit[gi - peak_start] > 0.0:
-                eff = combined * shared_credit
-            else:
-                eff = combined
+            eff = combined * shared_credit if credit[local] > 0.0 else combined
             if eff > best_eff:
                 best_eff = eff
                 best_raw = combined
                 best_gi = gi
 
-        subclass_counts[sc] += 1
         if best_gi >= 0:
             subclass_points[sc] += best_eff
             local = best_gi - peak_start
             if best_raw > credit[local]:
                 credit[local] = best_raw
+                claimed_group[local] = sc
         else:
             subclass_points[sc] -= missing_penalty
 
-    # Quality-over-quantity: intensity-weighted fraction of simulated peaks
-    # (inside the experimental d range) that the experiment did NOT explain.
-    sim_total = np.zeros(n_subclasses, dtype=np.float64)
-    sim_unexplained = np.zeros(n_subclasses, dtype=np.float64)
+    # Keep the original intensity-weighted unexplained fraction, but
+    # don't allow a large number of weaker unclaimed peaks to hide
+    # behind a few strong matches. All nonzero claimed peaks count.
+    if extra_penalty > 0.0:
+        sim_total = np.zeros(n_subclasses, dtype=np.float64)
+        sim_unexplained = np.zeros(n_subclasses, dtype=np.float64)
+        sim_count = np.zeros(n_subclasses, dtype=np.int64)
+        sim_unmatched = np.zeros(n_subclasses, dtype=np.int64)
+        # Scan only the observed peak span plus the matching windows.
+        # Unclaimed peaks outside the observed span are NOT penalized:
+        # the actual instrument scan limits are not supplied.
+        sgi = lower_bound_peak(flat_d, peak_start, peak_end, scan_lo)
+        geometric_group = 0
+        while sgi < peak_end and flat_d[sgi] <= scan_hi:
+            si = flat_intensity[sgi]
+            if si > 0.0:
+                local = sgi - peak_start
+                c = min(1.0, credit[local])
+                d_val = flat_d[sgi]
+                if c > 0.0:
+                    sc = claimed_group[local]
+                elif si >= min_i and subclass_edges[0] <= d_val <= subclass_edges[-1]:
+                    # The simulated d array is sorted, so walk the
+                    # subclass boundaries once rather than re-searching
+                    # every boundary for every simulated peak.
+                    while (geometric_group < n_subclasses - 1 and
+                           d_val > subclass_edges[geometric_group + 1]):
+                        geometric_group += 1
+                    sc = owner[geometric_group]
+                else:
+                    sc = -1
+                if sc >= 0:
+                    sim_total[sc] += si
+                    sim_unexplained[sc] += si * (1.0 - c)
+                    sim_count[sc] += 1
+                    if c == 0.0:
+                        sim_unmatched[sc] += 1
+            sgi += 1
 
-    hi_edge = subclass_edges[n_subclasses]
-    sgi = lower_bound_peak(flat_d, peak_start, peak_end, subclass_edges[0])
-    while sgi < peak_end and flat_d[sgi] <= hi_edge:
-        si = flat_intensity[sgi]
-        if si >= extra_min_i:
-            d_val = flat_d[sgi]
-            sck = n_subclasses - 1
-            for k in range(n_subclasses):
-                if subclass_edges[k] <= d_val <= subclass_edges[k + 1]:
-                    sck = k
-                    break
-            c = credit[sgi - peak_start]
-            if c > 1.0:
-                c = 1.0
-            sim_total[sck] += si
-            sim_unexplained[sck] += si * (1.0 - c)
-        sgi += 1
-
-    weights = capped_subclass_weights(subclass_counts, max_share)
+        for k in range(n_subclasses):
+            if counts[k] > 0 and sim_total[k] > 0.0:
+                intensity_fraction = sim_unexplained[k] / sim_total[k]
+                count_fraction = sim_unmatched[k] / sim_count[k]
+                subclass_points[k] -= counts[k] * extra_penalty * max(intensity_fraction, count_fraction)
 
     total = 0.0
-    any_active = False
     for k in range(n_subclasses):
-        if subclass_counts[k] > 0:
-            any_active = True
-            sub = subclass_points[k] / subclass_counts[k]
-            if sim_total[k] > 0.0:
-                sub -= extra_penalty * (sim_unexplained[k] / sim_total[k])
-            total += weights[k] * sub
-
-    if not any_active:
-        return 0.0
+        if counts[k] > 0:
+            total += weights[k] * subclass_points[k] / counts[k]
     return total
+
+
+@njit(cache=not getattr(sys, "frozen", False))
+def score_subclass(
+    exp_d, exp_intensity, exp_tol_minus, exp_tol_plus,
+    flat_d, flat_intensity, peak_start, peak_end,
+    thr, near, floor, decay, missing_penalty,
+    guard, subclass_edges,
+) -> float:
+    # The target-composition path and direct callers use the exact same
+    # prepared kernel as the bulk worker path.
+    prepared = prepare_subclasses(exp_d, exp_intensity, exp_tol_minus,
+                                   exp_tol_plus, guard, subclass_edges)
+    return _score_prepared_subclass(
+        exp_d, exp_intensity, exp_tol_minus, exp_tol_plus,
+        flat_d, flat_intensity, peak_start, peak_end,
+        thr, near, floor, decay, missing_penalty, guard, subclass_edges, prepared,
+    )
 
 
 @njit(cache=not getattr(sys, "frozen", False))
@@ -278,6 +332,9 @@ def score_range_keep_top_n_subclass(
     n_targets = target_scores.shape[1]
     target_beat_counts = np.zeros(n_targets, dtype=np.int64)
 
+    prepared = prepare_subclasses(exp_d, exp_intensity, exp_tol_minus,
+                                   exp_tol_plus, guard, subclass_edges)
+
     for position in range(position_start, position_end):
         # Report only every 1024 structures, without changing local top-N,
         # comparison order, or target ranking. Each range owns a separate slot.
@@ -287,10 +344,10 @@ def score_range_keep_top_n_subclass(
         peak_start = int(offsets[structure_index])
         peak_end = int(offsets[structure_index + 1])
 
-        score = score_subclass(
+        score = _score_prepared_subclass(
             exp_d, exp_intensity, exp_tol_minus, exp_tol_plus,
             flat_d, flat_intensity, peak_start, peak_end,
-            thr, near, floor, decay, missing_penalty, guard, subclass_edges,
+            thr, near, floor, decay, missing_penalty, guard, subclass_edges, prepared,
         )
 
         for target_index in range(n_targets):
