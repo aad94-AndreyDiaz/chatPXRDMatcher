@@ -55,8 +55,10 @@ let fieldsVersion = 0;
 const discoveryVersions: Record<ReferenceKey, number> = {cache_file: 0};
 const pageSize = 100;
 const groupLinks = new Map<string, HTMLAnchorElement>();
+let preferredSettingsGroup: string | null = null;
 const workspaceLayout = setupWorkspaceLayout(() => {
   if (displayed && activeTab === "analysis-workspace") draw(displayed);
+  updateGroupHighlight();
 });
 
 function tab(name: string): void {
@@ -90,15 +92,12 @@ function highlightGroup(id: string): void {
   }
 }
 function updateGroupHighlight(): void {
-  if (activeTab !== "analysis-workspace") return;
-  const fields = byId("fields");
-  const boundary = getComputedStyle(fields).overflowY === "auto"
-    ? fields.getBoundingClientRect().top + 20 : 145;
-  let current = fieldGroups[0].id;
-  for (const group of fieldGroups) {
-    const node = document.getElementById(group.id);
-    if (node && node.getBoundingClientRect().top <= boundary) current = group.id;
-  }
+  if (activeTab !== "analysis-workspace" || !groupLinks.size) return;
+  const fields = byId("fields"), nav = byId("section-nav");
+  const sections = fieldGroups.map(group => byId(group.id));
+  const current = currentSettingsSection(sections, fields, nav, preferredSettingsGroup);
+  if (current === null) return;
+  if (preferredSettingsGroup !== current) preferredSettingsGroup = null;
   highlightGroup(current);
 }
 window.addEventListener("scroll", updateGroupHighlight, {passive: true});
@@ -110,6 +109,7 @@ function makeFields(): void {
   fields.replaceChildren();
   sectionNav.replaceChildren();
   groupLinks.clear();
+  preferredSettingsGroup = null;
   for (const group of fieldGroups) {
     const section = element("section", "fieldgroup");
     section.id = group.id;
@@ -127,13 +127,9 @@ function makeFields(): void {
     anchor.href = "#" + group.id;
     anchor.onclick = event => {
       event.preventDefault();
+      preferredSettingsGroup = group.id;
+      revealSettingsSection(fields, sectionNav, section);
       highlightGroup(group.id);
-      const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-      if (getComputedStyle(fields).overflowY === "auto") {
-        fields.scrollTo({top: fields.scrollTop + section.getBoundingClientRect().top - fields.getBoundingClientRect().top - 10, behavior});
-      } else {
-        section.scrollIntoView({block: "start", behavior});
-      }
     };
     groupLinks.set(group.id, anchor);
     sectionNav.append(anchor);
@@ -535,7 +531,15 @@ async function updateStatus(): Promise<void> {
     : status.state === "running" ? "The local engine is matching structures." : "Run a match to explore candidate structures.";
 }
 
+function syncResultColumns(): boolean {
+  const target = select("kind").value === "target";
+  byId("percentile-heading").hidden = !target;
+  byId("candidate-table").classList.toggle("with-percentile", target);
+  return target;
+}
+
 async function showRows(keep = false): Promise<void> {
+  const showPercentile = syncResultColumns();
   if (!select("runs").options.length) return;
   const run = select("runs").value, kind = select("kind").value;
   const request = ++rowsRequest;
@@ -553,9 +557,9 @@ async function showRows(keep = false): Promise<void> {
     const values = [
       result.rank ?? "—", result.display_id,
       result.composition ?? "—",
-      result.score == null ? "—" : result.score.toFixed(6),
-      result.percentile === undefined ? "—" : result.percentile.toFixed(2) + "%"
+      result.score == null ? "—" : result.score.toFixed(6)
     ];
+    if (showPercentile) values.push(result.percentile === undefined ? "—" : result.percentile.toFixed(2) + "%");
     for (const value of values) tr.append(element("td", "", String(value)));
     tr.title = result.full_name;
     const choose = () => void selectRow(result.structure_index, result.display_id).catch(showError);
@@ -603,6 +607,7 @@ async function selectRow(index: number, name: string): Promise<void> {
 }
 select("runs").onchange = select("kind").onchange = () => {
   offset = 0;
+  byId("rows").replaceChildren();
   clearPlot();
   void showRows().catch(showError);
 };

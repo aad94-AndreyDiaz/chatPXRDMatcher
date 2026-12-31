@@ -6,7 +6,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "check": "npm run typecheck && npm run build && npm run test:layout",
-    "test:layout": "node --test tests/workspace-layout.test.cjs"
+    "test:layout": "node --test tests/workspace-layout.test.cjs tests/settings-navigation.test.cjs"
   },
   "devDependencies": {
     "typescript": "5.9.3"

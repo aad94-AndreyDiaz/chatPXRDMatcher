@@ -22,16 +22,9 @@
         <button type="button" data-tab="sources">Sources &amp; acknowledgements</button>
         <button type="button" data-tab="help">Help</button>
       </nav>
-      <div class="local-status"><span class="status-dot"></span><span>Local session</span></div>
     </div>
   </header>
-  <main id="workspace" class="workspace">
-    <div class="workspace-heading">
-      <div>
-        <h1>Structure matching</h1>
-      </div>
-      <span class="engine-status"><span class="status-dot"></span><span>Native CPU engine</span></span>
-    </div>
+  <main id="workspace" class="workspace" aria-label="PXRD matching workspace">
 
     <section class="experiment-card" aria-labelledby="experiment-title">
       <div class="experiment-fields">
@@ -98,8 +91,8 @@
               <p id="search-summary" aria-live="polite"></p><div id="search-hits"></div>
             </div>
             <div class="table-wrap">
-              <table aria-label="Candidate structures">
-                <thead><tr><th scope="col">Rank</th><th scope="col">Structure</th><th scope="col">Composition</th><th scope="col" class="numeric">Score</th><th scope="col" class="numeric">Percentile</th></tr></thead>
+              <table id="candidate-table" aria-label="Candidate structures">
+                <thead><tr><th scope="col">Rank</th><th scope="col">Structure</th><th scope="col">Composition</th><th scope="col" class="numeric">Score</th><th id="percentile-heading" scope="col" class="numeric" hidden>Percentile</th></tr></thead>
                 <tbody id="rows"></tbody>
               </table>
               <div id="empty-results" class="empty-state"><strong>No matching results yet</strong><p>Choose an experimental pattern and run matching to populate the table.</p></div>

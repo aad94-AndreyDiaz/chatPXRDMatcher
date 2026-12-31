@@ -439,6 +439,72 @@ function setupWorkspaceLayout(onResize) {
     refresh();
     return { refresh };
 }
+// A settings group is visible only inside both its panel and the document
+// viewport. A sticky navigation bar may cover the upper part of that area.
+function settingsVisibleBounds(fields, nav) {
+    const rect = fields.getBoundingClientRect();
+    const bottom = Math.min(window.innerHeight, rect.bottom);
+    let top = Math.max(0, rect.top);
+    if (getComputedStyle(nav).position === "sticky") {
+        const bar = nav.getBoundingClientRect();
+        if (bar.top < bottom && bar.bottom > top)
+            top = bar.bottom;
+    }
+    return { top, bottom };
+}
+function settingsHeading(section) {
+    return section.querySelector(".card-header") ?? section;
+}
+function settingsHeadingVisible(section, fields, nav) {
+    const { top, bottom } = settingsVisibleBounds(fields, nav);
+    const heading = settingsHeading(section).getBoundingClientRect();
+    return bottom > top && heading.bottom > top && heading.top < bottom;
+}
+function revealSettingsSection(fields, nav, section) {
+    const gap = 12;
+    const style = getComputedStyle(fields);
+    const scrollable = (style.overflowY === "auto" || style.overflowY === "scroll") &&
+        fields.scrollHeight > fields.clientHeight + 1;
+    // First scroll the inner settings panel if it really has overflow.
+    // This is synchronous so the subsequent document scroll uses its new
+    // position rather than geometry from an unfinished smooth animation.
+    if (scrollable) {
+        const rect = fields.getBoundingClientRect();
+        const visible = settingsVisibleBounds(fields, nav);
+        const anchor = visible.bottom > visible.top ? Math.max(rect.top, visible.top) : rect.top;
+        fields.scrollTop = Math.max(0, Math.min(fields.scrollHeight - fields.clientHeight, fields.scrollTop + section.getBoundingClientRect().top - anchor - gap));
+    }
+    // A tall panel may have no inner scrollbar, or its last group may be
+    // below the browser viewport even at the end of its inner scroll.
+    // Move the page as well, leaving room for the sticky section nav.
+    const heading = settingsHeading(section).getBoundingClientRect();
+    const visible = settingsVisibleBounds(fields, nav);
+    if (!scrollable || heading.top < visible.top + 1 || heading.bottom > visible.bottom - gap ||
+        heading.top > window.innerHeight * 0.55) {
+        const sticky = getComputedStyle(nav).position === "sticky";
+        const inset = sticky ? nav.getBoundingClientRect().height + gap : gap;
+        window.scrollBy({ top: heading.top - inset, behavior: "auto" });
+    }
+}
+function currentSettingsSection(sections, fields, nav, preferred) {
+    const { top, bottom } = settingsVisibleBounds(fields, nav);
+    if (top >= bottom || !sections.length)
+        return null;
+    // Keep the last clicked link active if its heading is in view, including
+    // the final section whose scroll position may be clamped at the bottom.
+    const clicked = sections.find(section => section.id === preferred);
+    if (clicked && settingsHeadingVisible(clicked, fields, nav))
+        return clicked.id;
+    let current = sections[0].id;
+    for (const section of sections) {
+        const rect = settingsHeading(section).getBoundingClientRect();
+        if (rect.top <= top + 20)
+            current = section.id;
+        else
+            break;
+    }
+    return current;
+}
 // Local UI controller. All calculations and filesystem access stay in Python.
 function byId(id) {
     const node = document.getElementById(id);
@@ -496,9 +562,11 @@ let fieldsVersion = 0;
 const discoveryVersions = { cache_file: 0 };
 const pageSize = 100;
 const groupLinks = new Map();
+let preferredSettingsGroup = null;
 const workspaceLayout = setupWorkspaceLayout(() => {
     if (displayed && activeTab === "analysis-workspace")
         draw(displayed);
+    updateGroupHighlight();
 });
 function tab(name) {
     activeTab = name;
@@ -538,17 +606,15 @@ function highlightGroup(id) {
     }
 }
 function updateGroupHighlight() {
-    if (activeTab !== "analysis-workspace")
+    if (activeTab !== "analysis-workspace" || !groupLinks.size)
         return;
-    const fields = byId("fields");
-    const boundary = getComputedStyle(fields).overflowY === "auto"
-        ? fields.getBoundingClientRect().top + 20 : 145;
-    let current = fieldGroups[0].id;
-    for (const group of fieldGroups) {
-        const node = document.getElementById(group.id);
-        if (node && node.getBoundingClientRect().top <= boundary)
-            current = group.id;
-    }
+    const fields = byId("fields"), nav = byId("section-nav");
+    const sections = fieldGroups.map(group => byId(group.id));
+    const current = currentSettingsSection(sections, fields, nav, preferredSettingsGroup);
+    if (current === null)
+        return;
+    if (preferredSettingsGroup !== current)
+        preferredSettingsGroup = null;
     highlightGroup(current);
 }
 window.addEventListener("scroll", updateGroupHighlight, { passive: true });
@@ -559,6 +625,7 @@ function makeFields() {
     fields.replaceChildren();
     sectionNav.replaceChildren();
     groupLinks.clear();
+    preferredSettingsGroup = null;
     for (const group of fieldGroups) {
         const section = element("section", "fieldgroup");
         section.id = group.id;
@@ -575,14 +642,9 @@ function makeFields() {
         anchor.href = "#" + group.id;
         anchor.onclick = event => {
             event.preventDefault();
+            preferredSettingsGroup = group.id;
+            revealSettingsSection(fields, sectionNav, section);
             highlightGroup(group.id);
-            const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-            if (getComputedStyle(fields).overflowY === "auto") {
-                fields.scrollTo({ top: fields.scrollTop + section.getBoundingClientRect().top - fields.getBoundingClientRect().top - 10, behavior });
-            }
-            else {
-                section.scrollIntoView({ block: "start", behavior });
-            }
         };
         groupLinks.set(group.id, anchor);
         sectionNav.append(anchor);
@@ -1019,7 +1081,14 @@ async function updateStatus() {
             : status.state === "stopped" ? "Matching stopped. Ready for a new run."
                 : status.state === "running" ? "The local engine is matching structures." : "Run a match to explore candidate structures.";
 }
+function syncResultColumns() {
+    const target = select("kind").value === "target";
+    byId("percentile-heading").hidden = !target;
+    byId("candidate-table").classList.toggle("with-percentile", target);
+    return target;
+}
 async function showRows(keep = false) {
+    const showPercentile = syncResultColumns();
     if (!select("runs").options.length)
         return;
     const run = select("runs").value, kind = select("kind").value;
@@ -1038,9 +1107,10 @@ async function showRows(keep = false) {
         const values = [
             result.rank ?? "—", result.display_id,
             result.composition ?? "—",
-            result.score == null ? "—" : result.score.toFixed(6),
-            result.percentile === undefined ? "—" : result.percentile.toFixed(2) + "%"
+            result.score == null ? "—" : result.score.toFixed(6)
         ];
+        if (showPercentile)
+            values.push(result.percentile === undefined ? "—" : result.percentile.toFixed(2) + "%");
         for (const value of values)
             tr.append(element("td", "", String(value)));
         tr.title = result.full_name;
@@ -1091,6 +1161,7 @@ async function selectRow(index, name) {
 }
 select("runs").onchange = select("kind").onchange = () => {
     offset = 0;
+    byId("rows").replaceChildren();
     clearPlot();
     void showRows().catch(showError);
 };

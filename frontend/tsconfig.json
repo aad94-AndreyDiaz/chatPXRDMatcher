@@ -19,6 +19,7 @@
     "web_src/settings.ts",
     "web_src/plot.ts",
     "web_src/workspace.ts",
+    "web_src/settings-navigation.ts",
     "web_src/app.ts"
   ]
 }

@@ -93,6 +93,13 @@ def main():
                     for key in keys:
                         expect(page.locator(f"#{key}")).to_be_attached()
                     expect(page.locator("#section-nav a")).to_have_count(7)
+                    for label in ("Native CPU engine", "Local session", "Structure matching"):
+                        expect(page.get_by_text(label, exact=True)).to_have_count(0)
+                    expect(page.locator("#percentile-heading")).to_be_hidden()
+                    page.locator("#kind").select_option("target")
+                    expect(page.locator("#percentile-heading")).to_be_visible()
+                    page.locator("#kind").select_option("top")
+                    expect(page.locator("#percentile-heading")).to_be_hidden()
                     expect(page.locator("#settings")).to_be_visible()
                     expect(page.locator("#results")).to_be_visible()
                     expect(page.locator("#stop")).to_be_disabled()
@@ -137,6 +144,24 @@ def main():
                     page.locator("#reset-layout").click()
                     assert abs(page.locator("#results").bounding_box()["width"] - left["width"]) < 5
                     assert page.locator("#results").bounding_box()["height"] == height
+                    # Resizing the panel to a height larger than its content
+                    # removes the inner scrollbar. Navigation must then scroll
+                    # the document, and each of the seven links must still work.
+                    page.locator("#workspace-height-divider").focus()
+                    page.keyboard.press("End")
+                    assert page.locator("#results").bounding_box()["height"] >= 2999
+                    page.evaluate("window.scrollTo(0, 0)")
+                    for group in ("output-paths", "composition-settings", "reference-data",
+                                  "parallel-processing", "instrument-matching", "subclass-guards",
+                                  "perturbation", "output-paths"):
+                        link = page.locator(f'#section-nav a[href="#{group}"]')
+                        link.click()
+                        expect(page.locator(f"#{group}-title")).to_be_in_viewport()
+                        expect(link).to_have_attribute("aria-current", "location")
+                    assert page.evaluate("window.scrollY") > 0
+                    expect(page.locator("#output_matchlist")).to_be_in_viewport()
+                    page.locator("#reset-layout").click()
+                    page.evaluate("window.scrollTo(0, 0)")
                     page.locator("#section-nav a").last.click()
                     expect(page.locator("#output_matchlist")).to_be_in_viewport()
                     assert page.locator("#fields").evaluate("(el) => el.scrollTop") > 0
@@ -214,6 +239,8 @@ def main():
                     expect(page.locator("#results")).to_be_visible()
                     expect(page.locator("#runs option")).to_have_count(3)
                     expect(page.locator("#rows tr")).to_have_count(2)
+                    expect(page.locator("#percentile-heading")).to_be_hidden()
+                    expect(page.locator("#rows tr").first.locator("td")).to_have_count(4)
                     expect(page.locator("#plot")).to_be_visible()
                     # Resizing the results pane redraws the existing canvas at
                     # the new dimensions, rather than stretching an old image.
@@ -226,8 +253,13 @@ def main():
                     page.locator("#kind").select_option("target")
                     expect(page.locator("#rows tr")).to_have_count(1)
                     expect(page.locator("#rows")).to_contain_text("C")
+                    expect(page.locator("#percentile-heading")).to_be_visible()
+                    expect(page.locator("#rows tr").first.locator("td")).to_have_count(5)
+                    expect(page.locator("#rows tr").first.locator("td").last).to_contain_text("%")
                     page.locator("#kind").select_option("guess")
                     expect(page.locator("#rows tr")).to_have_count(2)
+                    expect(page.locator("#percentile-heading")).to_be_hidden()
+                    expect(page.locator("#rows tr").first.locator("td")).to_have_count(4)
                     page.locator("#kind").select_option("top")
                     page.locator("#rows tr").first.focus()
                     page.keyboard.press("Enter")
