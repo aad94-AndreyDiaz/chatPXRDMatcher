@@ -250,6 +250,29 @@ class WebTests(unittest.TestCase):
                     saved_default = request("/api/save", {"run": 0, "kind": "csv", "path": ""})
                     self.assertEqual(Path(saved_default["path"]), Path(imported["path"]).with_name("experiment_matches.csv"))
                     self.assertTrue(Path(saved_default["path"]).is_file())
+                    # Real HTTP single-shift runs, including the shifted plot coordinates.
+                    for shift in (-0.03, 0.03):
+                        payload["match"].update(perturbation_enabled=True, perturbation_mode="single",
+                                                perturbation_shift=shift, perturbation_range=0.3,
+                                                perturbation_count=7)
+                        started = request("/api/start", payload)
+                        self.assertEqual(started["progress"][1], 1)
+                        deadline = time.monotonic() + 90
+                        while time.monotonic() < deadline:
+                            status = request("/api/status")
+                            if status["state"] != "running":
+                                break
+                            time.sleep(0.1)
+                        self.assertEqual(status["state"], "done", status)
+                        self.assertEqual(len(status["runs"]), 1)
+                        self.assertAlmostEqual(status["runs"][0]["shift"], shift)
+                        plot = request("/api/plot?run=0&index=0&x=2theta&y=sqrt")
+                        for angle, actual in zip((20.0, 35.0, 50.0), plot["experimental"]["x"]):
+                            self.assertAlmostEqual(actual, angle + shift, places=4)
+                        saved = request("/api/save", {"run": 0, "kind": "csv", "path": ""})
+                        report = Path(saved["path"]).read_text()
+                        self.assertIn("# Perturbation mode,single", report)
+                        self.assertIn("# Perturbation run count,1", report)
                 finally:
                     server.shutdown()
                     thread.join()

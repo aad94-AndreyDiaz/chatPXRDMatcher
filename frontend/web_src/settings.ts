@@ -69,11 +69,14 @@ const fieldGroups: FieldGroup[] = [
   },
   {
     id: "perturbation", title: "Perturbation",
-    description: "Compare runs with controlled shifts in 2θ.",
+    description: "Apply one signed 2θ shift or compare a symmetric range of shifts.",
     fields: [
-      {key: "perturbation_enabled", label: "Enable perturbation experiments"},
+      {key: "perturbation_enabled", label: "Enable perturbation experiments", full: true},
+      {key: "perturbation_mode", label: "Shift mode", full: true},
       {key: "perturbation_range", label: "Maximum 2θ shift (± degrees)"},
-      {key: "perturbation_count", label: "Number of runs"}
+      {key: "perturbation_count", label: "Number of runs"},
+      {key: "perturbation_shift", label: "Signed 2θ shift (degrees)", full: true,
+        note: "Positive shifts right; negative shifts left. Exactly one run."}
     ]
   },
   {

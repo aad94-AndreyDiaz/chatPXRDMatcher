@@ -55,6 +55,8 @@ INITIAL_MATCH_SETTINGS = {
     "perturbation_enabled": False,
     "perturbation_range": 0.30,
     "perturbation_count": 7,
+    "perturbation_mode": "range",
+    "perturbation_shift": 0.0,
 }
 
 # ----------------------- initial desktop display settings ----------------

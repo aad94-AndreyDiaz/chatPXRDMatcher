@@ -91,6 +91,31 @@ class ArchitectureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_config(cfg)
 
+    def test_single_signed_perturbation(self):
+        cfg = MatchConfig(perturbation_enabled=True, perturbation_mode="single",
+                          perturbation_range=0.3, perturbation_count=7)
+        for shift in (-0.03, 0.0, 0.03):
+            with self.subTest(shift=shift):
+                cfg.perturbation_shift = shift
+                validate_config(cfg)
+                np.testing.assert_array_equal(perturbation_shifts(cfg), [shift])
+        cfg.perturbation_enabled = False
+        np.testing.assert_array_equal(perturbation_shifts(cfg), [0.0])
+        cfg.perturbation_enabled = True
+        cfg.perturbation_mode = "range"
+        np.testing.assert_allclose(perturbation_shifts(cfg), np.linspace(-0.3, 0.3, 7))
+        cfg.perturbation_count = 1
+        np.testing.assert_array_equal(perturbation_shifts(cfg), [0.0])
+
+    def test_perturbation_validation(self):
+        for mode, shift, span in (("invalid", 0.0, 0.3), ("single", float("nan"), 0.3),
+                                  ("single", float("inf"), 0.3), ("range", 0.0, -0.1),
+                                  ("range", 0.0, float("inf"))):
+            with self.subTest(mode=mode, shift=shift, span=span):
+                with self.assertRaises(ValueError):
+                    validate_config(MatchConfig(perturbation_mode=mode, perturbation_shift=shift,
+                                                perturbation_range=span))
+
 
 class PipelineTests(unittest.TestCase):
     def test_cancellation_during_extraction_preserves_previous_cache(self):

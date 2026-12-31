@@ -141,6 +141,22 @@ function makeFields(): void {
         : initial.desktop[key as keyof DesktopSettings];
       const wrapper = element("div", "field");
       if (full) wrapper.classList.add("full");
+      if (key === "perturbation_mode") {
+        const mode = element("select");
+        mode.id = key;
+        mode.dataset.valueType = "string";
+        for (const [optionValue, title] of [["range", "Symmetric range (±)"], ["single", "Single signed shift"]]) {
+          const option = element("option", "", title);
+          option.value = optionValue;
+          mode.append(option);
+        }
+        mode.value = String(value);
+        const modeLabel = element("label", "field-label", label);
+        modeLabel.htmlFor = key;
+        wrapper.append(modeLabel, mode);
+        grid.append(wrapper);
+        continue;
+      }
       const node = element("input");
       node.id = key;
       node.dataset.valueType = typeof value;
@@ -195,6 +211,18 @@ function makeFields(): void {
       grid.append(wrapper);
     }
   }
+  const mode = select("perturbation_mode");
+  const updatePerturbationFields = () => {
+    const single = mode.value === "single";
+    for (const [key, visible] of [["perturbation_range", !single], ["perturbation_count", !single],
+        ["perturbation_shift", single]] as const) {
+      const node = input(key);
+      node.disabled = !visible;
+      node.closest<HTMLElement>(".field")!.hidden = !visible;
+    }
+  };
+  mode.addEventListener("change", updatePerturbationFields);
+  updatePerturbationFields();
   fields.scrollTop = 0;
   highlightGroup(fieldGroups[0].id);
   input("experimental_file").value = initial.desktop.experimental_file;
@@ -250,8 +278,13 @@ function discoverDefaults(): void {
 function collect(): StartPayload {
   const match: MatchSettings = {};
   for (const key of Object.keys(initial.match)) {
-    const node = document.getElementById(key) as HTMLInputElement | null;
-    if (!node) {
+    const element = document.getElementById(key);
+    if (element instanceof HTMLSelectElement) {
+      match[key] = element.value;
+      continue;
+    }
+    const node = element as HTMLInputElement | null;
+    if (!node || (node.disabled && ["perturbation_range", "perturbation_count", "perturbation_shift"].includes(key))) {
       match[key] = initial.match[key];
       continue;
     }
@@ -501,7 +534,7 @@ async function updateStatus(): Promise<void> {
     const runSelect = select("runs");
     runSelect.replaceChildren();
     for (const r of status.runs) {
-      const option = element("option", "", `Run ${r.id + 1} · ${r.shift.toFixed(4)}°`);
+      const option = element("option", "", `Run ${r.id + 1} · ${r.shift > 0 ? "+" : ""}${r.shift.toFixed(4)}°`);
       option.value = String(r.id);
       runSelect.append(option);
     }

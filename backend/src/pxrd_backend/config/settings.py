@@ -84,6 +84,8 @@ class MatchConfig:
     perturbation_enabled: bool = False
     perturbation_range: float = 0.30
     perturbation_count: int = 7
+    perturbation_mode: str = "range"  # "range" or "single"
+    perturbation_shift: float = 0.0  # signed degrees in 2theta
 
     def __post_init__(self) -> None:
         self.cache_file = resolve_project_path(self.cache_file)
@@ -129,11 +131,16 @@ def validate_config(cfg: MatchConfig) -> None:
     if cfg.ranges_per_process < 1:
         raise ValueError("Ranges per process must be at least 1.")
 
-    if cfg.perturbation_range < 0:
-        raise ValueError("Maximum 2theta shift must be zero or greater.")
+    if cfg.perturbation_mode not in {"range", "single"}:
+        raise ValueError("Perturbation mode must be range or single.")
 
-    if cfg.perturbation_count < 1:
-        raise ValueError("Number of perturbation runs must be at least 1.")
+    if cfg.perturbation_mode == "range":
+        if not np.isfinite(cfg.perturbation_range) or cfg.perturbation_range < 0:
+            raise ValueError("Maximum 2theta shift must be finite and zero or greater.")
+        if cfg.perturbation_count < 1:
+            raise ValueError("Number of perturbation runs must be at least 1.")
+    elif not np.isfinite(cfg.perturbation_shift):
+        raise ValueError("Single 2theta shift must be finite.")
 
     if not (0.0 < cfg.subclass_max_share <= 1.0):
         raise ValueError("Max share per subclass must be in (0, 1].")
@@ -157,6 +164,9 @@ def validate_config(cfg: MatchConfig) -> None:
 def perturbation_shifts(cfg: MatchConfig) -> np.ndarray:
     if not cfg.perturbation_enabled:
         return np.asarray([0.0], dtype=np.float64)
+
+    if cfg.perturbation_mode == "single":
+        return np.asarray([cfg.perturbation_shift], dtype=np.float64)
 
     if cfg.perturbation_count == 1:
         # One requested run means the unshifted experimental pattern.

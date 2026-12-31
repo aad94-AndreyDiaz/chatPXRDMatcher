@@ -45,18 +45,14 @@ def write_matchlist_csv(
                 result.cfg.perturbation_enabled,
             ]
         )
-        writer.writerow(
-            [
-                "# Perturbation range (deg)",
-                result.cfg.perturbation_range,
-            ]
-        )
-        writer.writerow(
-            [
-                "# Perturbation run count",
-                result.cfg.perturbation_count,
-            ]
-        )
+        writer.writerow(["# Perturbation mode", result.cfg.perturbation_mode])
+        if result.cfg.perturbation_mode == "single":
+            writer.writerow(["# Configured single shift (deg)", result.cfg.perturbation_shift])
+            writer.writerow(["# Perturbation run count", 1])
+        else:
+            writer.writerow(["# Perturbation range (deg)", result.cfg.perturbation_range])
+            writer.writerow(["# Perturbation run count",
+                             result.cfg.perturbation_count if result.cfg.perturbation_enabled else 1])
         writer.writerow(
             [
                 "# Cache file",

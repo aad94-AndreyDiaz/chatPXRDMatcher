@@ -71,7 +71,7 @@ The launcher calls `freeze_support()` before importing the GUI.
   the workers instead of pickling a full copy per worker. The worker count
   defaults to CPU affinity, cgroup quota and SLURM limits; CPU-bound Numba
   matching remains native. Numba caches compiled kernels in source runs.
-- Each perturbation gets its own result tab and distinct export filename.
+- Perturbation supports the existing symmetric range or one signed 2θ shift in degrees. Positive shifts move peaks right; negative shifts move them left. Each perturbation gets its own result tab and distinct export filename.
   Output formats and plotting controls remain the same.
 
 ## Moving an existing checkout or build

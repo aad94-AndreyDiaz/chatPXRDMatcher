@@ -26,6 +26,8 @@ class RuntimeDefaultsTests(unittest.TestCase):
                 "mmap_dir": "cache",
                 "output_figure": "result.png",
                 "y_axis_mode": "intensity",
+                "perturbation_mode": "single",
+                "perturbation_shift": -0.03,
             }))
             result = load_runtime_defaults()
             self.assertEqual(result.match.nproc, 3)
@@ -34,6 +36,8 @@ class RuntimeDefaultsTests(unittest.TestCase):
             self.assertEqual(result.match.mmap_dir, Path(tmp).resolve() / "cache")
             self.assertEqual(result.desktop["output_figure"], "result.png")
             self.assertEqual(result.desktop["y_axis_mode"], "intensity")
+            self.assertEqual(result.match.perturbation_mode, "single")
+            self.assertEqual(result.match.perturbation_shift, -0.03)
             self.assertEqual(result.warnings, ())
             path.unlink()
             self.assertEqual(load_runtime_defaults().match.wavelength, 1.5418)

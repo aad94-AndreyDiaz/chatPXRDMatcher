@@ -26,6 +26,8 @@
   "perturbation_enabled": false,
   "perturbation_range": 0.3,
   "perturbation_count": 7,
+  "perturbation_mode": "range",
+  "perturbation_shift": 0.0,
   "experimental_file": "",
   "output_figure": "",
   "output_matchlist": "",

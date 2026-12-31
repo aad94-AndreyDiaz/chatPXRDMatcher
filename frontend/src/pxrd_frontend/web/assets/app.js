@@ -90,11 +90,14 @@ const fieldGroups = [
     },
     {
         id: "perturbation", title: "Perturbation",
-        description: "Compare runs with controlled shifts in 2θ.",
+        description: "Apply one signed 2θ shift or compare a symmetric range of shifts.",
         fields: [
-            { key: "perturbation_enabled", label: "Enable perturbation experiments" },
+            { key: "perturbation_enabled", label: "Enable perturbation experiments", full: true },
+            { key: "perturbation_mode", label: "Shift mode", full: true },
             { key: "perturbation_range", label: "Maximum 2θ shift (± degrees)" },
-            { key: "perturbation_count", label: "Number of runs" }
+            { key: "perturbation_count", label: "Number of runs" },
+            { key: "perturbation_shift", label: "Signed 2θ shift (degrees)", full: true,
+                note: "Positive shifts right; negative shifts left. Exactly one run." }
         ]
     },
     {
@@ -656,6 +659,22 @@ function makeFields() {
             const wrapper = element("div", "field");
             if (full)
                 wrapper.classList.add("full");
+            if (key === "perturbation_mode") {
+                const mode = element("select");
+                mode.id = key;
+                mode.dataset.valueType = "string";
+                for (const [optionValue, title] of [["range", "Symmetric range (±)"], ["single", "Single signed shift"]]) {
+                    const option = element("option", "", title);
+                    option.value = optionValue;
+                    mode.append(option);
+                }
+                mode.value = String(value);
+                const modeLabel = element("label", "field-label", label);
+                modeLabel.htmlFor = key;
+                wrapper.append(modeLabel, mode);
+                grid.append(wrapper);
+                continue;
+            }
             const node = element("input");
             node.id = key;
             node.dataset.valueType = typeof value;
@@ -714,6 +733,18 @@ function makeFields() {
             grid.append(wrapper);
         }
     }
+    const mode = select("perturbation_mode");
+    const updatePerturbationFields = () => {
+        const single = mode.value === "single";
+        for (const [key, visible] of [["perturbation_range", !single], ["perturbation_count", !single],
+            ["perturbation_shift", single]]) {
+            const node = input(key);
+            node.disabled = !visible;
+            node.closest(".field").hidden = !visible;
+        }
+    };
+    mode.addEventListener("change", updatePerturbationFields);
+    updatePerturbationFields();
     fields.scrollTop = 0;
     highlightGroup(fieldGroups[0].id);
     input("experimental_file").value = initial.desktop.experimental_file;
@@ -774,8 +805,13 @@ function discoverDefaults() {
 function collect() {
     const match = {};
     for (const key of Object.keys(initial.match)) {
-        const node = document.getElementById(key);
-        if (!node) {
+        const element = document.getElementById(key);
+        if (element instanceof HTMLSelectElement) {
+            match[key] = element.value;
+            continue;
+        }
+        const node = element;
+        if (!node || (node.disabled && ["perturbation_range", "perturbation_count", "perturbation_shift"].includes(key))) {
             match[key] = initial.match[key];
             continue;
         }
@@ -1048,7 +1084,7 @@ async function updateStatus() {
         const runSelect = select("runs");
         runSelect.replaceChildren();
         for (const r of status.runs) {
-            const option = element("option", "", `Run ${r.id + 1} · ${r.shift.toFixed(4)}°`);
+            const option = element("option", "", `Run ${r.id + 1} · ${r.shift > 0 ? "+" : ""}${r.shift.toFixed(4)}°`);
             option.value = String(r.id);
             runSelect.append(option);
         }

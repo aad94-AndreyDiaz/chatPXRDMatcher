@@ -375,70 +375,46 @@ class SettingsMixin:
             pady=(0, 5),
         )
 
-        ttk.Label(
-            perturb_frame,
-            text="Maximum 2theta shift (± degrees):",
-        ).grid(
-            row=1,
-            column=0,
-            sticky="w",
-            padx=(0, 6),
-            pady=3,
-        )
+        self.perturb_mode_var = tk.StringVar(value=self.cfg.perturbation_mode)
+        ttk.Label(perturb_frame, text="Shift mode:").grid(row=1, column=0, sticky="w", pady=3)
+        ttk.Radiobutton(perturb_frame, text="Symmetric range (±)",
+                        variable=self.perturb_mode_var, value="range").grid(row=1, column=1, sticky="w")
+        ttk.Radiobutton(perturb_frame, text="Single signed shift",
+                        variable=self.perturb_mode_var, value="single").grid(row=1, column=2, columnspan=2, sticky="w")
 
+        range_fields = ttk.Frame(perturb_frame)
+        range_fields.grid(row=2, column=0, columnspan=4, sticky="w", pady=3)
         self.perturb_range_var = tk.StringVar(value=str(self.cfg.perturbation_range))
-        ttk.Entry(
-            perturb_frame,
-            textvariable=self.perturb_range_var,
-            width=16,
-        ).grid(
-            row=1,
-            column=1,
-            sticky="w",
-            pady=3,
-            padx=(0, 20),
-        )
-
-        ttk.Label(
-            perturb_frame,
-            text="Number of runs:",
-        ).grid(
-            row=1,
-            column=2,
-            sticky="w",
-            padx=(0, 6),
-            pady=3,
-        )
-
         self.perturb_count_var = tk.StringVar(value=str(self.cfg.perturbation_count))
-        ttk.Entry(
-            perturb_frame,
-            textvariable=self.perturb_count_var,
-            width=16,
-        ).grid(
-            row=1,
-            column=3,
-            sticky="w",
-            pady=3,
+        ttk.Label(range_fields, text="Maximum 2theta shift (± degrees):").pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Entry(range_fields, textvariable=self.perturb_range_var, width=12).pack(side=tk.LEFT, padx=(0, 20))
+        ttk.Label(range_fields, text="Number of runs:").pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Entry(range_fields, textvariable=self.perturb_count_var, width=8).pack(side=tk.LEFT)
+
+        single_fields = ttk.Frame(perturb_frame)
+        single_fields.grid(row=2, column=0, columnspan=4, sticky="w", pady=3)
+        self.perturb_shift_var = tk.StringVar(value=str(self.cfg.perturbation_shift))
+        ttk.Label(single_fields, text="Signed 2theta shift (degrees):").pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Entry(single_fields, textvariable=self.perturb_shift_var, width=12).pack(side=tk.LEFT)
+
+        help_var = tk.StringVar()
+        ttk.Label(perturb_frame, textvariable=help_var, wraplength=1000, justify=tk.LEFT).grid(
+            row=3, column=0, columnspan=4, sticky="w", pady=(5, 0),
         )
 
-        ttk.Label(
-            perturb_frame,
-            text=(
-                "Example: ±0.30° with 7 runs produces "
-                "-0.30°, -0.20°, -0.10°, 0°, +0.10°, +0.20°, +0.30°. "
-                "Each shift is a separate full PXRD matching run and gets "
-                "its own Results tab, figure, and CSV."
-            ),
-            wraplength=1000,
-            justify=tk.LEFT,
-        ).grid(
-            row=2,
-            column=0,
-            columnspan=4,
-            sticky="w",
-            pady=(5, 0),
-        )
+        def update_perturbation_fields(*_):
+            if self.perturb_mode_var.get() == "single":
+                range_fields.grid_remove()
+                single_fields.grid()
+                help_var.set("Positive shifts right; negative shifts left. Exactly one matching run.")
+            else:
+                single_fields.grid_remove()
+                range_fields.grid()
+                help_var.set("Example: ±0.30° with 7 runs produces -0.30°, -0.20°, -0.10°, "
+                             "0°, +0.10°, +0.20°, +0.30°. Each shift is a separate matching run.")
+
+        self.perturb_mode_var.trace_add("write", update_perturbation_fields)
+        update_perturbation_fields()
 
         # --------------------------------------------------------
         # Target composition
@@ -762,8 +738,13 @@ class SettingsMixin:
             extraction_buffer_size=self.cfg.extraction_buffer_size,
             rebuild_mmap_cache=bool(self.rebuild_cache_var.get()),
             perturbation_enabled=bool(self.perturb_enabled_var.get()),
-            perturbation_range=float(self.perturb_range_var.get()),
-            perturbation_count=int(self.perturb_count_var.get()),
+            perturbation_mode=self.perturb_mode_var.get(),
+            perturbation_range=(float(self.perturb_range_var.get())
+                                if self.perturb_mode_var.get() == "range" else self.cfg.perturbation_range),
+            perturbation_count=(int(self.perturb_count_var.get())
+                                if self.perturb_mode_var.get() == "range" else self.cfg.perturbation_count),
+            perturbation_shift=(float(self.perturb_shift_var.get())
+                                if self.perturb_mode_var.get() == "single" else self.cfg.perturbation_shift),
         )
 
         validate_config(cfg)

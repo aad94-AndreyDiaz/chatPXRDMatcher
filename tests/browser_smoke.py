@@ -216,6 +216,21 @@ def main():
                     assert imported.name == "experiment.xy"
                     assert imported.read_bytes() == (root / "data/experiment.xy").read_bytes()
 
+                    # Mode-specific controls preserve their own values while switching modes.
+                    mode = page.locator("#perturbation_mode")
+                    expect(mode).to_have_value("range")
+                    expect(page.locator("#perturbation_shift")).to_be_hidden()
+                    mode.select_option("single")
+                    expect(page.locator("#perturbation_range")).to_be_hidden()
+                    expect(page.locator("#perturbation_count")).to_be_hidden()
+                    expect(page.locator("#perturbation_shift")).to_be_visible()
+                    page.locator("#perturbation_shift").fill("-0.03")
+                    mode.select_option("range")
+                    expect(page.locator("#perturbation_range")).to_be_visible()
+                    mode.select_option("single")
+                    expect(page.locator("#perturbation_shift")).to_have_value("-0.03")
+                    mode.select_option("range")
+
                     # Exercise the original backend via the newly compiled browser controls.
                     for key, value in {"nproc": "1", "ranges_per_process": "2", "top_n": "3",
                                        "excluded_elements": "C", "target_composition": "C",
@@ -288,6 +303,14 @@ def main():
                     page.get_by_role("button", name="Workspace", exact=True).click()
                     expect(page.locator("#settings")).to_be_visible()
                     expect(page.locator("#results")).to_be_visible()
+                    # Single mode sends exactly one signed shift in either direction.
+                    for shift in ("-0.03", "0.03"):
+                        mode.select_option("single")
+                        page.locator("#perturbation_shift").fill(shift)
+                        page.locator("#run").click()
+                        expect(page.locator("#status")).to_have_text("Complete", timeout=120000)
+                        expect(page.locator("#runs option")).to_have_count(1)
+                        expect(page.locator("#runs option").first).to_contain_text(f"{float(shift):+.4f}")
                     page.locator("#reset").click()
                     expect(page.locator("#experimental_file")).to_have_value("")
                     assert not errors, errors
@@ -295,7 +318,7 @@ def main():
             finally:
                 server.terminate()
                 server.wait(timeout=15)
-    print("Browser smoke test passed (split-pane desktop/mobile layout, reference search, native Browse, Stop/restart, 3 perturbation runs, plots, exports, sources, log and reset).")
+    print("Browser smoke test passed (split-pane desktop/mobile layout, reference search, native Browse, Stop/restart, range and signed single perturbation runs, plots, exports, sources, log and reset).")
 
 
 if __name__ == "__main__":
