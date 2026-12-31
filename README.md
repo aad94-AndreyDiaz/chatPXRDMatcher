@@ -154,8 +154,7 @@ Tk and a windowing system are not required to run the web interface; native host
 The Workspace displays diffraction plots and ranked results on the left,
 with independently scrollable matching settings on the right (stacked on
 narrow screens). Activity log, Sources & acknowledgements, and Help have
-their own tabs. Sources & acknowledgements contains placeholders for the
-bibliography, database provenance, and funding.
+their own tabs. Sources & acknowledgements documents the audited inorganic reference-cache snapshot (5,215,598 entries across 12 prefixes), links its counts to grouped citations and records attribution and processing notes. Funding details remain pending. The desktop Help window shares the same catalog. Edit pxrd_frontend/source_catalog.py and run python frontend/src/pxrd_frontend/source_catalog.py to regenerate the static web content.
 **Stop** cancels the current matching batch and prevents another run until
 the engine has released its resources. Finished perturbation runs and
 their exports are retained; the interrupted run is not reported as complete.

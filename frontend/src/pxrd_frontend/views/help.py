@@ -1,146 +1,20 @@
-"""
-pxrd_frontend/views/help.py
-============================================================
-HelpMixin: a small "?" button for the top bar. Hovering over it shows
-a "Help" tooltip; clicking it opens a Help window containing a
-bibliography of every database the cached structures come from.
-Mixed into PXRDMatcherApp (pxrd_frontend/app/window.py).
-
-HOW TO EDIT THE TEXT
---------------------
-Every piece of user-visible text lives in the "EDITABLE TEXT" section
-directly below. You should never need to touch the code underneath it
-to change wording:
-
-  * Button / window labels ......... the plain string constants
-  * Intro paragraph ................ HELP_INTRO_TEXT
-  * Bibliography entries ........... the BIBLIOGRAPHY list; each entry
-                                     is one database. To add a database,
-                                     copy an entry block and fill it in.
-                                     To remove one, delete its block.
-
-Fields in each bibliography entry:
-  tags        the short prefixes used in cached structure names
-              (e.g. "OQMD_structure_123" -> tag "OQMD")
-  full_name   the database's full name
-  description what the database is / what it contributes
-  citation    the reference to cite
-  url         the database's website
-
-NOT INCLUDED YET: a link from the Help window to the site's help
-pages. See the marked spot in _open_help_window when you're ready.
-============================================================
-"""
+"""Desktop Sources & Acknowledgements window, using the shared source catalog."""
 
 from __future__ import annotations
 
 import tkinter as tk
 from tkinter import ttk
+import webbrowser
+
 from pxrd_frontend.components.tooltip import Tooltip
-
-
-# ============================================================
-# EDITABLE TEXT  (all wording lives here -- edit freely)
-# ============================================================
-
-# --- Button + tooltip -----------------------------------------------------
-HELP_BUTTON_LABEL = "?"
-HELP_BUTTON_TOOLTIP = "Help"
-
-# --- Help window ----------------------------------------------------------
-HELP_WINDOW_TITLE = "Help"
-HELP_WINDOW_HEADING = "Data Sources"
-HELP_CLOSE_BUTTON_LABEL = "Close"
-
-# Shown at the top of the Help window, above the bibliography.
-HELP_INTRO_TEXT = (
-    "[Intro placeholder] Explain here where the cached structures come "
-    "from, how the simulated patterns were generated, and how structure "
-    "names map to the databases listed below."
+from pxrd_frontend.source_catalog import (
+    DATABASES, FUNDING_NOTE, PROCESSING_NOTE, SNAPSHOT_NOTE, SOURCES, TOTAL,
 )
 
-# Heading shown above the list of databases.
-BIBLIOGRAPHY_HEADING = "Bibliography"
-
-# Labels printed in front of each field of a bibliography entry.
-LABEL_TAGS = "Tag(s) in structure names: "
-LABEL_DESCRIPTION = "Description: "
-LABEL_CITATION = "Citation: "
-LABEL_URL = "Website: "
-
-# --- Bibliography entries -------------------------------------------------
-# One dict per database. The tags come from CONVERSION_KEY_PREFIXES in
-# pxrd_backend/chemistry/composition.py.
-BIBLIOGRAPHY = [
-    {
-        "tags": "MP, MP_mp, MP_mv, MP_unknown, MP_other",
-        "full_name": "Materials Project",
-        "description": "[Description placeholder]",
-        "citation": "[Citation placeholder]",
-        "url": "https://materialsproject.org",
-    },
-    {
-        "tags": "OQMD",
-        "full_name": "Open Quantum Materials Database",
-        "description": "[Description placeholder]",
-        "citation": "[Citation placeholder]",
-        "url": "https://oqmd.org",
-    },
-    {
-        "tags": "AFLOW",
-        "full_name": "AFLOW (Automatic FLOW for Materials Discovery)",
-        "description": "[Description placeholder]",
-        "citation": "[Citation placeholder]",
-        "url": "https://aflowlib.org",
-    },
-    {
-        "tags": "AFLOW_ICSD",
-        "full_name": "AFLOW entries derived from the Inorganic Crystal Structure Database (ICSD)",
-        "description": "[Description placeholder]",
-        "citation": "[Citation placeholder]",
-        "url": "https://aflowlib.org",
-    },
-    {
-        "tags": "COD",
-        "full_name": "Crystallography Open Database",
-        "description": "[Description placeholder]",
-        "citation": "[Citation placeholder]",
-        "url": "https://www.crystallography.net/cod/",
-    },
-    {
-        "tags": "RRUFF",
-        "full_name": "RRUFF Project Database of Minerals",
-        "description": "[Description placeholder]",
-        "citation": "[Citation placeholder]",
-        "url": "https://rruff.info",
-    },
-    {
-        "tags": "MC3D",
-        "full_name": "Materials Cloud Three-Dimensional Crystals Database",
-        "description": "[Description placeholder]",
-        "citation": "[Citation placeholder]",
-        "url": "https://www.materialscloud.org",
-    },
-    {
-        "tags": "MC2D",
-        "full_name": "Materials Cloud Two-Dimensional Crystals Database",
-        "description": "[Description placeholder]",
-        "citation": "[Citation placeholder]",
-        "url": "https://www.materialscloud.org",
-    },
-    {
-        "tags": "AlexConvHull, Alex1D, Alex2D, Alex3D",
-        "full_name": "Alexandria Materials Database",
-        "description": "[Description placeholder -- explain what the ConvHull / 1D / 2D / 3D subsets are]",
-        "citation": "[Citation placeholder]",
-        "url": "https://alexandria.icams.rub.de",
-    },
-]
-
-
-# ============================================================
-# CODE  (no wording below this line)
-# ============================================================
+HELP_BUTTON_LABEL = "?"
+HELP_BUTTON_TOOLTIP = "Sources & acknowledgements"
+HELP_WINDOW_TITLE = "Sources & acknowledgements"
+HELP_CLOSE_BUTTON_LABEL = "Close"
 
 
 class HelpMixin:
@@ -193,32 +67,52 @@ class HelpMixin:
         text.tag_configure("label", font=("TkDefaultFont", 10, "bold"))
         text.tag_configure("body", font=("TkDefaultFont", 10), lmargin1=12, lmargin2=12)
 
-        text.insert(tk.END, HELP_WINDOW_HEADING + "\n", "heading")
-        text.insert(tk.END, HELP_INTRO_TEXT + "\n", "body")
+        text.tag_configure("link", foreground="#175eac", underline=True)
+        text.tag_configure("count", font=("TkFixedFont", 10))
+        link_number = 0
 
-        # ------------------------------------------------------------
-        # SITE HELP LINK: intentionally not included yet. When the
-        # site's help pages exist, add the link/button here (e.g. a
-        # ttk.Button that calls webbrowser.open(SITE_HELP_URL), with
-        # SITE_HELP_URL and its label added to EDITABLE TEXT above).
-        # ------------------------------------------------------------
+        def link(label, url):
+            nonlocal link_number
+            link_number += 1
+            tag = f"url-{link_number}"
+            text.insert(tk.END, label, ("link", tag))
+            text.tag_bind(tag, "<Button-1>", lambda _event, target=url: webbrowser.open(target))
+            text.tag_bind(tag, "<Enter>", lambda _event: text.configure(cursor="hand2"))
+            text.tag_bind(tag, "<Leave>", lambda _event: text.configure(cursor=""))
 
-        text.insert(tk.END, "\n" + BIBLIOGRAPHY_HEADING + "\n", "subheading")
+        text.insert(tk.END, "Data sources – Inorganic compounds\n", "heading")
+        text.insert(tk.END, f"{TOTAL:,} reference entries · {len(SOURCES)} prefixes · {len(DATABASES)} source groups\n", "name")
+        text.insert(tk.END, SNAPSHOT_NOTE + "\n\n", "body")
+        text.insert(tk.END, f"{'Prefix':<17}{'Structures':>14}{'Share':>11}\n", "count")
+        for tag, group, count in SOURCES:
+            text.insert(tk.END, f"{tag:<17}{count:>14,}{count / TOTAL:>10.2%}\n", "count")
+        text.insert(tk.END, f"{'Total':<17}{TOTAL:>14,}{'100%':>11}\n", "count")
+        text.insert(tk.END, "\nBibliography\n", "heading")
 
-        for entry in BIBLIOGRAPHY:
-            text.insert(tk.END, entry["full_name"] + "\n", "name")
+        for group, database in DATABASES.items():
+            tags = [tag for tag, key, _ in SOURCES if key == group]
+            count = sum(count for _, key, count in SOURCES if key == group)
+            text.insert(tk.END, database["name"] + "\n", "subheading")
+            text.insert(tk.END, f"{', '.join(tags)} · {count:,} entries\n", "body")
+            link("Source website", database["url"])
+            text.insert(tk.END, "\n")
+            for authors, title, publication, doi in database["refs"]:
+                text.insert(tk.END, title + "\n", "name")
+                text.insert(tk.END, authors + ". " + publication + ".\n", "body")
+                if doi:
+                    link("DOI: " + doi, "https://doi.org/" + doi)
+                    text.insert(tk.END, "\n")
+            for label, url in database.get("links", ()):
+                link(label, url)
+                text.insert(tk.END, "\n")
+            if database.get("note"):
+                text.insert(tk.END, database["note"] + "\n", "body")
+            text.insert(tk.END, "\n")
 
-            for label, key in (
-                (LABEL_TAGS, "tags"),
-                (LABEL_DESCRIPTION, "description"),
-                (LABEL_CITATION, "citation"),
-                (LABEL_URL, "url"),
-            ):
-                value = entry.get(key, "")
-                if not value:
-                    continue
-                text.insert(tk.END, label, ("label", "body"))
-                text.insert(tk.END, value + "\n", "body")
+        text.insert(tk.END, "Funding & acknowledgements\n", "heading")
+        text.insert(tk.END, PROCESSING_NOTE + "\n", "body")
+        text.insert(tk.END, "We acknowledge the researchers, maintainers and contributors of the reference datasets listed above.\n", "body")
+        text.insert(tk.END, FUNDING_NOTE + "\n", "body")
 
         text.configure(state=tk.DISABLED)
 

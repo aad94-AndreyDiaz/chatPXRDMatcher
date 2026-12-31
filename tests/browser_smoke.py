@@ -299,6 +299,18 @@ def main():
                     expect(page.locator("#bibliography-title")).to_be_visible()
                     expect(page.locator("#data-sources-title")).to_be_visible()
                     expect(page.locator("#funding-title")).to_be_visible()
+                    expect(page.locator("#source-total")).to_have_text("5,215,598")
+                    expect(page.locator(".source-table tbody tr")).to_have_count(12)
+                    expect(page.locator(".source-citation-group")).to_have_count(9)
+                    expect(page.locator(".source-reference-list li")).to_have_count(16)
+                    expect(page.get_by_role("link", name="DOI: 10.1088/2515-7639/ae6620")).to_have_attribute(
+                        "href", "https://doi.org/10.1088/2515-7639/ae6620")
+                    page.locator(".source-table a[href='#cite-alexandria']").first.click()
+                    expect(page.locator("#cite-alexandria")).to_be_in_viewport()
+                    # The table may scroll locally, but never makes the whole page wider.
+                    page.set_viewport_size({"width": 390, "height": 844})
+                    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                    page.set_viewport_size({"width": 1440, "height": 1000})
                     expect(page.locator("#analysis-workspace")).not_to_be_visible()
                     page.get_by_role("button", name="Workspace", exact=True).click()
                     expect(page.locator("#settings")).to_be_visible()

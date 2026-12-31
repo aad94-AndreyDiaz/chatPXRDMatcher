@@ -206,12 +206,70 @@ canvas { width: 100%; display: block; }
 .help-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
 .help-card { background: white; border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
 .help-card p { color: var(--muted); margin-top: 9px; }
-.sources-panel { max-width: 1000px; }
-.sources-document { border: 1px solid var(--line); background: white; border-radius: var(--radius); padding: 4px 25px; }
-.sources-document section { padding: 22px 0; }
+.sources-panel { max-width: 1160px; margin-inline: auto; }
+.sources-document { border: 1px solid var(--line); background: white; border-radius: var(--radius); padding: 4px clamp(14px, 2.5vw, 30px); }
+.sources-document section { padding: 24px 0; }
 .sources-document section + section { border-top: 1px solid var(--line); }
-.sources-document h3 { font-size: 16px; }
-.sources-document .placeholder { color: var(--muted); margin-top: 8px; }
+.sources-document h3 { font-size: 18px; }
+.sources-document a { color: var(--primary); text-decoration: none; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.sources-document a:hover { text-decoration: underline; }
+.source-summary { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; margin-top: 16px; }
+.source-summary > div { padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.source-metric-label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+.source-summary strong { display: block; font-size: clamp(22px, 3vw, 32px); font-weight: 680; letter-spacing: -.7px; font-variant-numeric: tabular-nums; }
+.source-note { color: var(--muted); font-size: 13px; margin: 12px 0; }
+.source-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.source-table { width: 100%; border-collapse: collapse; min-width: 570px; font-size: 13px; }
+.source-table th,.source-table td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.source-table thead,.source-table tfoot { background: var(--surface); }
+.source-table thead th { font-size: 12px; font-weight: 650; color: var(--muted); }
+.source-table tbody th { font-weight: 600; text-transform: none; letter-spacing: normal; }
+.source-table code { font-size: 12px; color: var(--ink); font-weight: 600; white-space: nowrap; }
+.source-short-name { display: none; }
+.source-table tbody tr:hover { background: #f8fbff; }
+.source-table tfoot th,.source-table tfoot td { font-weight: 700; border-bottom: 0; }
+.source-table .source-count,.source-table thead th:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.source-share { display: grid; grid-template-columns: minmax(65px, 1fr) 55px; gap: 10px; align-items: center; min-width: 155px; }
+.source-share span,.source-total-share { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.source-share meter { appearance: none; width: 100%; height: 10px; border: 0; background: #e8eff6; border-radius: 4px; }
+.source-share meter::-webkit-meter-bar { background: #e8eff6; border: 0; border-radius: 4px; }
+.source-share meter::-webkit-meter-optimum-value { background: #3378bb; border-radius: 4px; }
+.source-share meter::-moz-meter-bar { background: #3378bb; border-radius: 4px; }
+.source-citations { display: grid; gap: 14px; }
+.source-citation-group { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; scroll-margin-top: 18px; }
+.source-citation-group:target { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.source-citation-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; padding: 15px 18px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.source-citation-header h4 { margin: 0 0 4px; font-size: 15px; }
+.source-citation-header p { color: var(--muted); font-size: 12px; }
+.source-citation-header > a { flex-shrink: 0; font-size: 12px; font-weight: 600; }
+.source-reference-list { list-style: none; margin: 0; padding: 0 18px; }
+.source-reference-list li { padding: 15px 0; overflow-wrap: anywhere; }
+.source-reference-list li + li { border-top: 1px solid var(--line); }
+.source-reference-list strong { font-size: 14px; font-weight: 650; }
+.source-reference-list p { font-size: 13px; color: var(--muted); margin-top: 5px; }
+.source-reference-list cite { font-style: normal; color: var(--ink); }
+.source-resource-links,.source-attribution { font-size: 12px; line-height: 1.6; padding: 12px 18px; border-top: 1px solid var(--line); }
+.source-attribution { background: #f8fafc; color: var(--muted); }
+@media (max-width: 540px) {
+  .source-summary { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .source-summary > div { padding: 12px; }
+  .source-summary > div:first-child { grid-column: 1 / -1; }
+  .source-citation-header { flex-direction: column; gap: 7px; padding: 13px; }
+  .source-reference-list { padding-inline: 13px; }
+  .source-table { min-width: 0; table-layout: fixed; font-size: 11px; }
+  .source-table th,.source-table td { padding: 9px 5px; }
+  .source-table thead th { font-size: 10px; letter-spacing: 0; }
+  .source-table thead th:nth-child(1) { width: 26%; }
+  .source-table thead th:nth-child(2) { width: 29%; }
+  .source-table thead th:nth-child(3) { width: 25%; }
+  .source-table thead th:nth-child(4) { width: 20%; }
+  .source-table code { font-size: 10px; white-space: normal; overflow-wrap: anywhere; }
+  .source-share { display: block; min-width: 0; text-align: right; }
+  .source-share meter,.source-full-name { display: none; }
+  .source-short-name { display: inline; }
+  .source-table td:nth-child(2) { overflow-wrap: anywhere; }
+
+}
 .app-footer { width: 100%; margin: auto; display: flex; gap: 12px; justify-content: space-between; padding: 19px 36px 25px; color: var(--subtle); font-size: 12px; border-top: 1px solid var(--line); }
 
 @container (max-width: 410px) {
